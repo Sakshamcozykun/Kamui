@@ -151,6 +151,15 @@ for every individual site. JavaScript-only result pages may not return results.
 available. The poster preview uses terminal text rendering; its appearance
 depends on terminal color and character support.
 
+Music playback first hands yt-dlp's resolved audio URL to `mpv`. Some networks
+reject those signed Google URLs with `403 Forbidden`, while Windows may work
+because it uses a different route or player client. When direct playback fails,
+Kamui automatically retries with YouTube's Android player client, letting
+yt-dlp stream the audio into `mpv` over stdin. This fallback is more compatible
+but does not support seeking. If your network blocks Google entirely, set
+`KAMUI_PROXY` to an HTTP or SOCKS proxy URL; it is passed to both yt-dlp and
+`mpv`.
+
 ### Stream resolvers
 
 `kamui stream <url>` accepts direct MP4, WebM, Matroska, HLS (`.m3u8`), and

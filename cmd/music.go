@@ -100,11 +100,11 @@ var musicCmd = &cobra.Command{
 			// Resolve every queued track up front so mpv receives direct
 			// stream URLs with the headers YouTube requires.
 			streams := resolveRadioStreams(cmd.Context(), ytDLPPath, radioURLs)
-			mpvArgs := []string{
+			mpvArgs := append([]string{
 				"--no-video",
 				"--force-media-title=Kamui Radio",
 				"--script-opts-append=ytdl_hook-exclude=googlevideo",
-			}
+			}, mpvNetworkArgs()...)
 			for _, stream := range streams {
 				if stream != nil && stream.HeaderFields != "" {
 					mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
@@ -120,7 +120,15 @@ var musicCmd = &cobra.Command{
 			}
 			mpv := exec.CommandContext(cmd.Context(), mpvPath, mpvArgs...)
 			mpv.Stdin, mpv.Stdout, mpv.Stderr = os.Stdin, os.Stdout, os.Stderr
-			return mpv.Run()
+			if err := mpv.Run(); err != nil {
+				fmt.Fprintln(os.Stderr, "Direct radio streams were rejected; retrying with the alternate YouTube client...")
+				if err := playRadioPiped(cmd.Context(), mpvPath, ytDLPPath, radioURLs, androidClientArgs()...); err != nil {
+					fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
+					return playRadioPiped(cmd.Context(), mpvPath, ytDLPPath, radioURLs)
+				}
+				return nil
+			}
+			return nil
 		}
 
 		// Single track: stream directly from YouTube. yt-dlp resolves the
@@ -129,20 +137,115 @@ var musicCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		mpvArgs := []string{
-			"--no-video",
-			"--force-media-title=" + title,
-			// The URL is already resolved; don't let ytdl_hook fetch it again.
-			"--script-opts-append=ytdl_hook-exclude=googlevideo",
+		if err := playDirectAudio(cmd.Context(), mpvPath, title, stream); err != nil {
+			// Some networks reject the URLs from YouTube's default player
+			// client but accept the ones from its Android client. Let yt-dlp
+			// download through that client and pipe the audio into mpv.
+			fmt.Fprintln(os.Stderr, "Direct stream was rejected; retrying with the alternate YouTube client...")
+			if err := playPipedAudio(cmd.Context(), mpvPath, ytDLPPath, playURL, title, androidClientArgs()...); err != nil {
+				fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
+				return playPipedAudio(cmd.Context(), mpvPath, ytDLPPath, playURL, title)
+			}
+			return nil
 		}
-		if stream.HeaderFields != "" {
-			mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
-		}
-		mpvArgs = append(mpvArgs, stream.URL)
-		mpv := exec.CommandContext(cmd.Context(), mpvPath, mpvArgs...)
-		mpv.Stdin, mpv.Stdout, mpv.Stderr = os.Stdin, os.Stdout, os.Stderr
-		return mpv.Run()
+		return nil
 	},
+}
+
+// playDirectAudio hands a resolved URL and its headers to mpv. It is the
+// preferred path because mpv can seek in the stream, but a signed Google URL
+// is bound to the IP yt-dlp used. On dual-stack networks mpv may connect over
+// the other address family, and Google replies 403.
+func playDirectAudio(ctx context.Context, mpvPath, title string, stream *audioStream) error {
+	mpvArgs := append([]string{
+		"--no-video",
+		"--force-media-title=" + title,
+		// The URL is already resolved; don't let ytdl_hook fetch it again.
+		"--script-opts-append=ytdl_hook-exclude=googlevideo",
+	}, mpvNetworkArgs()...)
+	if stream.HeaderFields != "" {
+		mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
+	}
+	mpvArgs = append(mpvArgs, stream.URL)
+	mpv := exec.CommandContext(ctx, mpvPath, mpvArgs...)
+	mpv.Stdin, mpv.Stdout, mpv.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return mpv.Run()
+}
+
+// playPipedAudio lets yt-dlp download the audio itself and pipe it into mpv.
+// yt-dlp then uses the same network path it used to sign the media URL, so an
+// IPv4/IPv6 mismatch cannot invalidate the request. Seeking is unavailable on
+// this path, but playback works on networks where ffmpeg cannot fetch the URL.
+func playPipedAudio(ctx context.Context, mpvPath, ytDLPPath, pageURL, title string, ytDLPExtra ...string) error {
+	args := append([]string{
+		"--no-update", "--no-warnings", "--no-playlist",
+	}, ytDLPNetworkArgs()...)
+	args = append(args, ytDLPExtra...)
+	args = append(args, "-f", "bestaudio/best", "-o", "-", "--", pageURL)
+	ydl := exec.CommandContext(ctx, ytDLPPath, args...)
+	stdout, err := ydl.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("open yt-dlp output: %w", err)
+	}
+	var ydlErr bytes.Buffer
+	ydl.Stderr = &ydlErr
+
+	mpvArgs := append([]string{
+		"--no-video",
+		"--force-media-title=" + title,
+	}, mpvNetworkArgs()...)
+	mpvArgs = append(mpvArgs, "-")
+	mpv := exec.CommandContext(ctx, mpvPath, mpvArgs...)
+	mpv.Stdin = stdout
+	mpv.Stdout, mpv.Stderr = os.Stdout, os.Stderr
+	if err := mpv.Start(); err != nil {
+		return fmt.Errorf("start mpv: %w", err)
+	}
+	downloadErr := ydl.Run()
+	playErr := mpv.Wait()
+	if downloadErr != nil {
+		detail := strings.TrimSpace(ydlErr.String())
+		if detail != "" {
+			return fmt.Errorf("yt-dlp audio stream failed: %s", detail)
+		}
+		return fmt.Errorf("yt-dlp audio stream failed: %w", downloadErr)
+	}
+	return playErr
+}
+
+func playRadioPiped(ctx context.Context, mpvPath, ytDLPPath string, urls []string, ytDLPExtra ...string) error {
+	for _, pageURL := range urls {
+		if err := playPipedAudio(ctx, mpvPath, ytDLPPath, pageURL, "Kamui Radio", ytDLPExtra...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// androidClientArgs asks yt-dlp to use YouTube's Android player client. It is
+// only a fallback: that client exposes fewer audio-only formats, but its media
+// URLs are accepted on networks where the default client's URLs get a 403.
+func androidClientArgs() []string {
+	return []string{"--extractor-args", "youtube:player_client=android"}
+}
+
+// ytDLPNetworkArgs and mpvNetworkArgs let users on restricted networks route
+// both extraction and playback through a proxy (for example a VPN's HTTP
+// proxy). Set KAMUI_PROXY to http://host:port or socks5://host:port.
+func ytDLPNetworkArgs() []string {
+	proxy := strings.TrimSpace(os.Getenv("KAMUI_PROXY"))
+	if proxy == "" {
+		return nil
+	}
+	return []string{"--proxy=" + proxy}
+}
+
+func mpvNetworkArgs() []string {
+	proxy := strings.TrimSpace(os.Getenv("KAMUI_PROXY"))
+	if proxy == "" {
+		return nil
+	}
+	return []string{"--http-proxy=" + proxy}
 }
 
 // audioStream is a resolved media URL plus the headers mpv must send when
@@ -160,10 +263,9 @@ func extractAudioStream(ctx context.Context, ytDLPPath, pageURL string) (*audioS
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, ytDLPPath,
-		"--no-update", "--no-warnings", "--no-playlist",
-		"-J", "-f", "bestaudio/best", pageURL,
-	)
+	args := append([]string{"--no-update", "--no-warnings", "--no-playlist"}, ytDLPNetworkArgs()...)
+	args = append(args, "-J", "-f", "bestaudio/best", pageURL)
+	cmd := exec.CommandContext(ctx, ytDLPPath, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -239,7 +341,9 @@ func searchTracks(query, ytDLPPath string) ([]musicTrack, error) {
 	fmt.Fprintf(os.Stderr, "Searching YouTube for %q...\n", query)
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, ytDLPPath, "--no-warnings", "--flat-playlist", "--dump-single-json", "ytsearch5:"+query)
+	args := append([]string{"--no-warnings"}, ytDLPNetworkArgs()...)
+	args = append(args, "--flat-playlist", "--dump-single-json", "ytsearch5:"+query)
+	command := exec.CommandContext(ctx, ytDLPPath, args...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	out, err := command.Output()
@@ -292,9 +396,9 @@ func getRadioURLs(parent context.Context, ytDLPPath string, seed musicTrack) ([]
 	mixURL := "https://www.youtube.com/watch?" + values.Encode()
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, ytDLPPath,
-		"--no-warnings", "--no-update", "--flat-playlist", "--playlist-end", "20", "--dump-single-json", "--", mixURL,
-	)
+	args := append([]string{"--no-warnings", "--no-update"}, ytDLPNetworkArgs()...)
+	args = append(args, "--flat-playlist", "--playlist-end", "20", "--dump-single-json", "--", mixURL)
+	command := exec.CommandContext(ctx, ytDLPPath, args...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	out, err := command.Output()
