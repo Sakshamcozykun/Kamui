@@ -62,24 +62,64 @@ func TestRunFindsResultOnFakeSite(t *testing.T) {
 
 func TestScoreMatchRejectsUnrelated(t *testing.T) {
 	tokens := []string{"toy", "story", "4"}
-	if _, ok := scoreMatch("Home", "/home", tokens, false); ok {
+	if _, ok := scoreMatch("Home", "/home", tokens, false, false); ok {
 		t.Error("unrelated anchor was accepted")
 	}
-	if _, ok := scoreMatch("Toy Story 3 (2010)", "/movie/toy-story-3", tokens, true); ok {
+	if _, ok := scoreMatch("Toy Story 3 (2010)", "/movie/toy-story-3", tokens, true, false); ok {
 		t.Error("partial match (Toy Story 3) was accepted")
 	}
-	score, ok := scoreMatch("Toy Story 4", "/movie/toy-story-4", tokens, true)
+	score, ok := scoreMatch("Toy Story 4", "/movie/toy-story-4", tokens, true, false)
 	if !ok || score < 1.5 {
 		t.Errorf("score = %.2f, ok = %v", score, ok)
 	}
 }
 
 func TestScoreMatchUsesWholeWords(t *testing.T) {
-	if _, ok := scoreMatch("Red Sonja – Berserker (2014)", "/other-comics/red-sonja-berserker-2014/", []string{"berserk"}, false); ok {
+	if _, ok := scoreMatch("Red Sonja – Berserker (2014)", "/other-comics/red-sonja-berserker-2014/", []string{"berserk"}, false, false); ok {
 		t.Error("berserk should not match berserker")
 	}
-	if _, ok := scoreMatch("Berserk", "/manga/berserk", []string{"berserk"}, false); !ok {
+	if _, ok := scoreMatch("Berserk", "/manga/berserk", []string{"berserk"}, false, false); !ok {
 		t.Error("exact title should match")
+	}
+}
+
+func TestLooseScoreMatchFindsCensoredTitles(t *testing.T) {
+	tokens := []string{"the", "subtle", "art", "of", "not", "giving", "a", "fuck"}
+	title := "The Subtle Art of Not Giving a F*ck: A Counterintuitive Approach"
+	if _, ok := scoreMatch(title, "/book/123", tokens, false, false); ok {
+		t.Error("strict matching should reject a censored title")
+	}
+	if _, ok := scoreMatch(title, "/book/123", tokens, false, true); !ok {
+		t.Error("loose matching should accept F*ck as fuck")
+	}
+	// Every word is present, but this is a different book.
+	if _, ok := scoreMatch("The Not So Subtle Art of Not Giving a Fuck", "/book/456", tokens, false, true); ok {
+		t.Error("loose matching accepted a different title")
+	}
+}
+
+func TestScoreMatchHandlesHyphens(t *testing.T) {
+	tokens := []string{"spider", "man"}
+	if _, ok := scoreMatch("Spider-Man", "/comic/spider-man", tokens, false, false); !ok {
+		t.Error("hyphenated title should match separated query words")
+	}
+}
+
+func TestScoreMatchPrefersExactShortTitle(t *testing.T) {
+	tokens := []string{"dune"}
+	exact, _ := scoreMatch("Dune", "/books/dune", tokens, false, true)
+	other, ok := scoreMatch("The Dune Country", "/books/the-dune-country", tokens, false, true)
+	if !ok {
+		t.Fatal("related title should still match")
+	}
+	if exact <= other {
+		t.Errorf("exact score %.2f should beat related score %.2f", exact, other)
+	}
+}
+
+func TestScoreMatchRejectsGenericLabels(t *testing.T) {
+	if _, ok := scoreMatch("Search results for 'dune'", "/search/dune", []string{"dune"}, false, true); ok {
+		t.Error("search-page label should not be a result")
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/sakshamcozykun/kamui/internal/fmhy"
 )
@@ -70,6 +71,18 @@ type Config struct {
 	Limit      int
 	NoDedupe   bool // skip host dedupe (caller will dedupe after its own filtering)
 	OnProgress func(done, total int)
+
+	// Paths overrides the search URL shapes. Ebook/PDF sites commonly use
+	// /search?query=, /search?s= or /index.php?req= instead of the generic
+	// /search?q=.
+	Paths []string
+	// UserAgent overrides the default (bot-suffixed) user agent. Some ebook
+	// catalogues block any client that identifies as a bot.
+	UserAgent string
+	// Loose tolerates punctuation variants such as "F*ck" and requires only
+	// a strong phrase match for long titles. Used for book/PDF searches,
+	// where strict whole-title matching hides most download pages.
+	Loose bool
 }
 
 // DedupeByHost keeps the highest-scored result per host domain.
@@ -196,7 +209,11 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 		return nil, attempt
 	}
 
-	for _, candidate := range candidateURLs(base, query) {
+	paths := cfg.Paths
+	if len(paths) == 0 {
+		paths = searchPaths
+	}
+	for _, candidate := range candidateURLsWithPaths(base, query, paths) {
 		found, code, anchors, err := fetchAndMatch(ctx, client, candidate, base, tokens, source, cfg)
 		attempt.URL, attempt.Code, attempt.Anchors, attempt.Matched = candidate, code, anchors, len(found)
 		attempt.Err = err
@@ -215,7 +232,11 @@ func fetchAndMatch(ctx context.Context, client *http.Client, target, base string
 	if err != nil {
 		return nil, 0, 0, err.Error()
 	}
-	req.Header.Set("User-Agent", userAgent)
+	ua := cfg.UserAgent
+	if ua == "" {
+		ua = userAgent
+	}
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Referer", base+"/")
 
 	resp, err := client.Do(req)
@@ -257,7 +278,7 @@ func fetchAndMatch(ctx context.Context, client *http.Client, target, base string
 			continue
 		}
 
-		score, ok := scoreMatch(title, absolute.String(), tokens, source.Starred)
+		score, ok := scoreMatch(title, absolute.String(), tokens, source.Starred, cfg.Loose)
 		if !ok {
 			continue
 		}
@@ -274,38 +295,174 @@ func fetchAndMatch(ctx context.Context, client *http.Client, target, base string
 	return out, resp.StatusCode, anchors, ""
 }
 
-// containsWord reports whether token appears as a whole word in s. Plain
-// substring matching would let "berserk" match "Berserker", which produces
-// wrong titles; boundaries use Unicode letters/numbers so non-Latin scripts
-// keep working.
-func containsWord(s, token string) bool {
-	if token == "" {
-		return false
+// wordVariants returns the useful spellings of every word in s. Keeping the
+// original word plus a punctuation-stripped variant lets "F*ck" match
+// "fuck", while splitting "Spider-Man" into "spider" and "man" keeps normal
+// hyphenated titles working. Whole-word matching still prevents "berserk"
+// from matching "Berserker".
+func wordVariants(s string) map[string]bool {
+	out := make(map[string]bool)
+	for _, word := range strings.Fields(s) {
+		word = strings.TrimFunc(strings.ToLower(word), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+		if word == "" {
+			continue
+		}
+		out[word] = true
+		for _, part := range strings.FieldsFunc(word, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) {
+			out[part] = true
+		}
+		cleaned := strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return r
+			}
+			return -1
+		}, word)
+		if cleaned != "" {
+			out[cleaned] = true
+		}
 	}
-	re := regexp.MustCompile(`(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(token) + `([^\p{L}\p{N}]|$)`)
-	return re.MatchString(s)
+	return out
 }
 
-func scoreMatch(title, href string, tokens []string, starred bool) (float64, bool) {
+// wildcardMatch lets a censored word such as "f*ck" match "fuck": a single
+// punctuation rune stands in for one letter. It never treats a real letter
+// as a wildcard.
+func wildcardMatch(pattern, word string) bool {
+	p, w := []rune(strings.ToLower(pattern)), []rune(strings.ToLower(word))
+	if len(p) != len(w) {
+		return false
+	}
+	wildcard := false
+	for i := range p {
+		if !unicode.IsLetter(p[i]) && !unicode.IsDigit(p[i]) {
+			if !unicode.IsLetter(w[i]) && !unicode.IsDigit(w[i]) {
+				return false
+			}
+			wildcard = true
+			continue
+		}
+		if p[i] != w[i] {
+			return false
+		}
+	}
+	return wildcard
+}
+
+func matchesToken(words map[string]bool, token string, loose bool) bool {
+	for variant := range wordVariants(token) {
+		if words[variant] {
+			return true
+		}
+		if loose {
+			for word := range words {
+				if wildcardMatch(word, variant) || wildcardMatch(variant, word) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// containsPhrase reports whether the title contains the query words next to
+// each other, ignoring punctuation and case. It is the strongest signal when
+// a query is long: "The Not So Subtle Art ..." hits every individual word but
+// is a different book.
+func containsPhrase(title string, tokens []string, loose bool) bool {
+	titleWords := strings.Fields(title)
+	variants := make([]map[string]bool, len(titleWords))
+	for i, word := range titleWords {
+		variants[i] = wordVariants(word)
+	}
+	for start := 0; start+len(tokens) <= len(variants); start++ {
+		matched := true
+		for i, token := range tokens {
+			if !matchesToken(variants[start+i], token, loose) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// exactPhrase reports whether the visible text is just the searched title.
+// Short queries such as "dune" match many different books; an exact match is
+// a much stronger signal and should rank first.
+func exactPhrase(title string, tokens []string, loose bool) bool {
+	words := strings.Fields(title)
+	if len(words) != len(tokens) {
+		return false
+	}
+	for i, word := range words {
+		if !matchesToken(wordVariants(word), tokens[i], loose) {
+			return false
+		}
+	}
+	return true
+}
+
+func genericTitle(title string) bool {
+	for _, prefix := range []string{"search results", "results for", "most relevant", "click here"} {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(title)), prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func scoreMatch(title, href string, tokens []string, starred bool, loose bool) (float64, bool) {
+	if len(tokens) == 0 || genericTitle(title) {
+		return 0, false
+	}
 	lowerTitle := strings.ToLower(title)
 	lowerHref := strings.ToLower(href)
 
 	// The visible text must actually match. A URL full of the right words is
 	// not enough: search pages often put those words in tracking links with
 	// useless text like "Most relevant" or "Click here".
+	words := wordVariants(lowerTitle)
 	titleHits := 0
 	for _, token := range tokens {
-		if containsWord(lowerTitle, token) {
+		if matchesToken(words, token, loose) {
 			titleHits++
 		}
 	}
-	// Every token must appear in the title. Partial matches are how you end
-	// up playing Toy Story 3 when you asked for Toy Story 4.
-	if titleHits != len(tokens) {
+	ratio := float64(titleHits) / float64(len(tokens))
+	phrase := containsPhrase(lowerTitle, tokens, loose)
+
+	if loose {
+		// Long titles need a phrase match: hitting all the words of
+		// "the subtle art..." is not enough to prove it is that book.
+		if len(tokens) >= 5 {
+			minHits := (len(tokens)*3 + 4) / 5 // 60%
+			if !phrase || titleHits < minHits {
+				return 0, false
+			}
+		} else if titleHits < (len(tokens)*2+2)/3 { // at least ~66%
+			return 0, false
+		}
+	} else if titleHits != len(tokens) {
+		// Every token must appear in the title for movies and shows. Partial
+		// matches are how you end up playing Toy Story 3 when you asked for
+		// Toy Story 4.
 		return 0, false
 	}
 
-	score := float64(titleHits) / float64(len(tokens))
+	score := ratio
+	if phrase {
+		score += 0.5
+	}
+	if exactPhrase(lowerTitle, tokens, loose) {
+		score += 1
+	}
 	if strings.Contains(lowerHref, strings.Join(tokens, "-")) {
 		score += 0.5
 	}
@@ -343,11 +500,15 @@ func baseURL(raw string) string {
 }
 
 func candidateURLs(base, query string) []string {
+	return candidateURLsWithPaths(base, query, searchPaths)
+}
+
+func candidateURLsWithPaths(base, query string, paths []string) []string {
 	q := url.QueryEscape(query)
 	slug := url.PathEscape(strings.Join(strings.Fields(strings.ToLower(query)), "-"))
 
-	out := make([]string, 0, len(searchPaths))
-	for _, path := range searchPaths {
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
 		out = append(out, base+fmt.Sprintf(path, q, slug))
 	}
 	return out

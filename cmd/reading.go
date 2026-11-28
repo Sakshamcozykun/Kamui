@@ -50,8 +50,10 @@ var bookCmd = &cobra.Command{
 	Short:   "Search ebook sources",
 	Long: `kamui book searches ebook libraries and public-domain/PDF book sources.
 
-It is restricted to the wiki's Ebooks sections and skips readers, tools and
-tracking databases. Use "kamui novel" for light novels and web novels.
+It is restricted to the wiki's Ebooks and PDF Search sections and skips
+readers, tools and tracking databases. Metadata catalogues are omitted because
+they usually only offer a "buy" link. Use "kamui pdf" to search only sites that
+serve full-text PDFs and ebooks, or "kamui novel" for light/web novels.
 
 Examples:
   kamui book "dune"
@@ -60,6 +62,26 @@ Examples:
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runReadingSearch("book", bookSources, strings.Join(args, " "))
+	},
+}
+
+var pdfCmd = &cobra.Command{
+	Use:     "pdf [flags] <title>",
+	Aliases: []string{"pdfs", "pdfsearch"},
+	Short:   "Search PDF and ebook catalogues",
+	Long: `kamui pdf searches sites that can serve a full-text PDF or ebook.
+
+It uses the wiki's PDF Search section plus known full-text catalogues, with
+search URLs and title matching tuned for book titles (including censored words
+such as "F*ck"). Metadata catalogues that only link to a store are excluded.
+
+Examples:
+  kamui pdf "the subtle art of not giving a fuck"
+  kamui pdf "dune" --limit 10
+  kamui pdf "1984" --refresh`,
+	Args: cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runReadingSearch("pdf", pdfSources, strings.Join(args, " "))
 	},
 }
 
@@ -83,7 +105,7 @@ Examples:
 }
 
 func init() {
-	for _, cmd := range []*cobra.Command{mangaCmd, bookCmd, novelCmd} {
+	for _, cmd := range []*cobra.Command{mangaCmd, bookCmd, novelCmd, pdfCmd} {
 		rootCmd.AddCommand(cmd)
 		cmd.Flags().BoolVar(&readingRefresh, "refresh", false, "re-probe sites before searching")
 		cmd.Flags().IntVar(&readingWorkers, "workers", 16, "how many sites to search at once")
@@ -126,6 +148,14 @@ func runReadingSearch(label string, selectSources func([]fmhy.Source) []fmhy.Sou
 	cfg.Workers = readingWorkers
 	cfg.Timeout = readingTimeout
 	cfg.Limit = readingLimit
+	if label == "book" || label == "pdf" {
+		// Ebook and PDF catalogues use more varied search URLs than the
+		// streaming sites the generic engine was built for, and titles are
+		// often censored ("F*ck") or suffixed with format metadata.
+		cfg.Paths = bookSearchPaths
+		cfg.UserAgent = browserUserAgent
+		cfg.Loose = true
+	}
 	cfg.OnProgress = func(done, total int) {
 		if done == total || done%5 == 0 {
 			fmt.Fprintf(os.Stderr, "search progress: %d/%d %s sites checked\n", done, total, label)
@@ -159,6 +189,18 @@ func runReadingSearch(label string, selectSources func([]fmhy.Source) []fmhy.Sou
 	return nil
 }
 
+var bookSearchPaths = []string{
+	"/search?q=%[1]s",       // Anna's Archive, PDF Drive
+	"/search?query=%[1]s",   // PDF Room
+	"/?s=%[1]s",             // WordPress ebook sites
+	"/search?s=%[1]s",       // ePDF
+	"/search?keyword=%[1]s", // KuPDF
+	"/index.php?req=%[1]s",  // Library Genesis
+	"/search/%[2]s",
+}
+
+const browserUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
 // nonContentHosts are platforms that host discussions, code or social posts,
 // not readable books, manga or novels.
 var nonContentHosts = []string{
@@ -168,6 +210,14 @@ var nonContentHosts = []string{
 	"facebook.com", "instagram.com",
 }
 
+// metadataHosts are catalogues that list a book but do not serve the file.
+// Their pages routinely say "buy now" or "not available", so they are not
+// useful as a result for a book/PDF search.
+var metadataHosts = []string{
+	"openlibrary.org", "worldcat.org", "goodreads.com", "bookshop.org",
+	"amazon.", "barnesandnoble.com", "isbnsearch.org", "isfdb.org",
+}
+
 func filterReadingResults(results []search.Result) []search.Result {
 	out := results[:0]
 	for _, r := range results {
@@ -175,10 +225,11 @@ func filterReadingResults(results []search.Result) []search.Result {
 		if err != nil {
 			continue
 		}
-		host := strings.ToLower(u.Hostname())
+		host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 		skip := false
-		for _, bad := range nonContentHosts {
-			if host == bad || strings.HasSuffix(host, "."+bad) {
+		for _, bad := range append(nonContentHosts, metadataHosts...) {
+			if host == bad || strings.HasSuffix(host, "."+bad) ||
+				(strings.Contains(bad, ".") && strings.HasPrefix(host, bad)) {
 				skip = true
 				break
 			}

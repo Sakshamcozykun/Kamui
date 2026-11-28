@@ -34,7 +34,10 @@ func equalNames(a, b []string) bool {
 func TestOtherListsAreMergedWithoutDuplicateHosts(t *testing.T) {
 	// MangaDex is in the extra catalogue. A wiki entry for the same host
 	// should win, so it is not listed twice.
-	base := []fmhy.Source{{"WikiManga", "https://mangadex.org/", []string{"Visual Media", "Manga"}, false, 1}, source("Manga")}
+	base := []fmhy.Source{
+		{Name: "WikiManga", URL: "https://mangadex.org/", Path: []string{"Visual Media", "Manga"}, Order: 1},
+		source("Manga"),
+	}
 	merged := appendOtherLists(base)
 
 	count := 0
@@ -93,6 +96,19 @@ func TestCategorySelectorsIncludeOtherLists(t *testing.T) {
 				t.Errorf("%s selector returned a wiki source: %q", tc.name, s.Name)
 			}
 		}
+	}
+}
+
+func TestPDFSourcesIncludeCataloguesButNotMetadataSites(t *testing.T) {
+	sources := []fmhy.Source{
+		{Name: "Library Genesis", URL: "https://libgen.li/", Path: []string{"Visual Media", "Ebooks"}, Order: 1},
+		{Name: "PDF Room", URL: "https://pdfroom.com/", Path: []string{"Visual Media", "PDF Search"}, Order: 2},
+		{Name: "Open Library", URL: "https://openlibrary.org/", Path: []string{"Visual Media", "Ebooks"}, Order: 3},
+		{Name: "Standard Ebooks", URL: "https://standardebooks.org/", Path: []string{"Visual Media", "Public Domain"}, Order: 4},
+	}
+	got := names(pdfSources(sources))
+	if !equalNames(got, []string{"Library Genesis", "PDF Room"}) {
+		t.Fatalf("pdfSources = %v, want full-text catalogues only", got)
 	}
 }
 

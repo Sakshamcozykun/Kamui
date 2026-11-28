@@ -95,6 +95,7 @@ kamui doctor                  # check or install playback tools
 | `kamui anime <title>` | Search only anime streaming sources (including donghua) |
 | `kamui manga <title>` | Search only manga and comic reading sources |
 | `kamui book <title>` | Search ebook libraries and public-domain/PDF sources |
+| `kamui pdf <title>` | Search PDF and full-text ebook catalogues (not store pages) |
 | `kamui novel <title>` | Search light novel and web novel sources |
 | `kamui music <query>` | Choose among music results and play audio or a radio mix |
 | `kamui stream <url>` | Resolve direct media, YouTube, Vimeo, or Twitch URLs and play them in `mpv` |
@@ -117,8 +118,15 @@ Kamui also includes a smaller set of sources curated from
 [Awesome Piracy](https://github.com/Igglybuff/awesome-piracy) and
 [Awesome Entertainment](https://github.com/OshekharO/awesome-entertainment).
 They appear under `OTHER LISTS` in `kamui sources`, and the `anime`, `manga`,
-`book` and `novel` commands always include them. Sites that are unreachable
-from your network are skipped by the reachability probe.
+`book`, `pdf` and `novel` commands always include them. Sites that are
+unreachable from your network are skipped by the reachability probe.
+
+`kamui book` and `kamui pdf` use book-specific search URLs and tolerate
+punctuation variants in titles (for example `F*ck` matching `fuck`). `kamui pdf`
+restricts results to catalogues that can actually serve a file; metadata sites
+such as Open Library are filtered out because they often only offer a "buy"
+link. Availability still depends on the site, and results are links rather than
+guarantees that a particular file is downloadable.
 
 ## Configuration
 

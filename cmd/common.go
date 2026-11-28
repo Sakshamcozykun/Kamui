@@ -92,6 +92,44 @@ func bookSources(sources []fmhy.Source) []fmhy.Source {
 	})
 }
 
+// pdfCatalogueParts are the hosts that serve full-text PDF/ebook files. It is
+// intentionally narrower than bookSources: a metadata catalogue only tells you
+// where to buy a book, which is not what a PDF search is asking for.
+var pdfCatalogueParts = []string{
+	"libgen", "annas-archive", "z-lib", "z-library", "wwi-p",
+	"pdfroom", "ebookpdf", "kupdf", "epdf", "pdfcookie", "pdfdrive", "pdf-giant",
+	"oceanofpdf", "idoc.tips", "welib", "flibusta", "bdebooks",
+	"ebooks1001", "freebannedbooks", "ebookoz", "open-slum", "justfreebooks",
+}
+
+// pdfSources keeps the full-text book catalogues, including the PDF Search
+// section of the wiki. Open Library and similar metadata sites are excluded;
+// their entries often only offer a "buy" link.
+func pdfSources(sources []fmhy.Source) []fmhy.Source {
+	out := make([]fmhy.Source, 0, len(sources))
+	for _, s := range sources {
+		host := s.Host()
+		path := strings.ToLower(strings.Join(s.Path, " "))
+		if !strings.Contains(path, "pdf search") && !hostContainsAny(host, pdfCatalogueParts) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func hostContainsAny(host string, parts []string) bool {
+	if host == "" {
+		return false
+	}
+	for _, part := range parts {
+		if strings.Contains(host, part) {
+			return true
+		}
+	}
+	return false
+}
+
 func sourcesMatching(sources []fmhy.Source, match func(path string) bool) []fmhy.Source {
 	out := make([]fmhy.Source, 0, len(sources))
 	for _, s := range sources {
