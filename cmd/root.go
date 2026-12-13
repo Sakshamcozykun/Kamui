@@ -50,16 +50,14 @@ Subcommands:
 }
 
 // Execute is the entry point called by main.
-//
-// cobra only knows about registered subcommands, so a bare title like
-// "kamui toy story 4" would otherwise be rejected as an unknown command.
-// We route anything that is not a known subcommand to the play path.
-//
-// Exception: if there is exactly one positional argument and it does not
-// contain a space, we treat it as a potential subcommand that doesn't exist
-// rather than a movie title, and show an error.
 func Execute() error {
-	args := os.Args[1:]
+	return execute(os.Args[1:])
+}
+
+var runTitle = selectQuery
+
+// Route help and known commands before treating a bare argument as a title.
+func execute(args []string) error {
 	if len(args) == 0 {
 		printWelcome()
 		return nil
@@ -72,6 +70,7 @@ func Execute() error {
 		return rootCmd.Help()
 	}
 	if isSubcommand(args[0]) {
+		rootCmd.SetArgs(args)
 		return rootCmd.Execute()
 	}
 	if command, ok := closeCommand(args[0]); ok {
@@ -101,9 +100,10 @@ func Execute() error {
 	}
 
 	if len(positional) == 0 {
+		rootCmd.SetArgs(args)
 		return rootCmd.Execute()
 	}
-	return selectQuery(strings.Join(positional, " "))
+	return runTitle(strings.Join(positional, " "))
 }
 
 func closeCommand(input string) (string, bool) {
@@ -140,7 +140,7 @@ func editDistance(a, b string) int {
 }
 
 func printWelcome() {
-	fmt.Fprint(os.Stdout, `
+	fmt.Fprint(rootCmd.OutOrStdout(), `
   ██╗  ██╗ █████╗ ███╗   ███╗██╗   ██╗██╗
   ██║ ██╔╝██╔══██╗████╗ ████║██║   ██║██║
   █████╔╝ ███████║██╔████╔██║██║   ██║██║
