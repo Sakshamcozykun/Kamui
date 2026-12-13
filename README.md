@@ -1,29 +1,80 @@
 # Kamui
 
-> Media discovery and playback from your terminal.
+**Media discovery and playback from your terminal.**
 
-Kamui is a cross-platform Go CLI for finding media sources, checking whether
-they respond, viewing movie metadata, and playing supported links with `mpv`.
-Its source catalogue is adapted from the community-maintained [FMHY
-directory](https://fmhy.net).
+[![Go CI](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml/badge.svg)](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/sakshamcozykun/Kamui)](https://github.com/sakshamcozykun/Kamui/blob/main/go.mod)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4c8eda)](#install)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/sakshamcozykun/Kamui/issues)
 
-## Features
+<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
 
-- Search and rank results from reachable sources
-- Open a selected result in your browser or try playback in `mpv`
-- Search and play audio through `yt-dlp` and `mpv`, including a similar-song radio option
-- Check source reachability and cache probe results
-- Show OMDb ratings, runtime, genre, plot, and poster previews
-- Save a watchlist and recent search history
-- Install and diagnose playback tools from the CLI
+Kamui is a cross-platform Go CLI for finding things to watch and read, checking
+which sources still respond, looking up movie details and posters, and playing
+what it finds with `mpv` and `yt-dlp`. Its catalogue is adapted from the
+community-maintained [FMHY directory](https://fmhy.net), plus a small set of
+curated anime, manga, and book lists.
+
+## Why Kamui
+
+- **One place for search and playback.** Go from a title to a browser link or a
+  playing video without opening five tabs.
+- **Know what actually works.** Sources are probed in parallel and cached, so
+  dead or blocked sites drop out before you waste time on them.
+- **Movie intelligence built in.** IMDb resolution, OMDb ratings, runtime,
+  genre, plot, and a poster rendered in the terminal.
+- **More than films.** Dedicated `anime`, `manga`, `book`, `pdf`, and `novel`
+  commands search only the sources that fit what you are looking for.
+- **Music without leaving the shell.** Search YouTube through `yt-dlp`, pick a
+  track, or start a similar-song radio queue.
+- **No accounts, no server.** Everything runs locally. The only optional key is
+  a free OMDb key for richer metadata.
+- **Built to be extended.** Small Go packages for the catalogue, probing,
+  search, metadata, resolvers, and playback.
+
+## Screenshots
+
+### Look up a movie
+
+`kamui "Dune"` resolves the title, lets you pick the right release, and prints
+metadata with a terminal poster.
+
+<img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
+
+### Pick where to watch
+
+Results are filtered to the selected title and year, then printed as one
+browser link per source.
+
+<img src="docs/screenshots/browse.png" alt="Kamui listing browser links for Dune" width="620">
+
+### Play music
+
+`kamui music "pink floyd"` searches YouTube, lists the best matches, and can
+play the selected track or queue a similar-song radio mix.
+
+<img src="docs/screenshots/music.png" alt="Kamui music search results for Pink Floyd" width="780">
+
+### Inspect the catalogue
+
+`kamui sources --starred` shows the hand-picked sites, grouped by section.
+
+<img src="docs/screenshots/sources.png" alt="Kamui listing starred sources by section" width="420">
+
+### Check your setup
+
+`kamui doctor` reports which playback tools are available and offers to install
+anything missing.
+
+<img src="docs/screenshots/doctor.png" alt="kamui doctor reporting mpv, yt-dlp and ffmpeg as installed" width="640">
 
 ## Install
 
-Go 1.26+ is required to build from source.
+Kamui needs Go 1.26 or newer.
 
 ### Windows
 
-Install Go from [go.dev/dl](https://go.dev/dl/) and reopen PowerShell. Then:
+Install Go from [go.dev/dl](https://go.dev/dl/), reopen PowerShell, then:
 
 ```powershell
 git clone https://github.com/sakshamcozykun/Kamui
@@ -32,15 +83,15 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup.ps1
 ```
 
-The setup script installs Kamui, then asks which features you want. Movie
-search and browser links need no extra media tools. Selecting terminal movie
-playback, YouTube streaming, or music/radio installs `mpv`, `yt-dlp`, and
-`ffmpeg` with `winget`. Open a new terminal after setup. If `kamui` is not
-found, ensure `%USERPROFILE%\go\bin` is on your user `PATH`.
+The setup script installs Kamui and asks which features you want. Movie search
+and browser links work without extra tools. Choosing terminal movie playback,
+YouTube streaming, or music/radio installs `mpv`, `yt-dlp`, and `ffmpeg` with
+`winget` only when needed. Open a new terminal afterwards. If `kamui` is not
+found, add `%USERPROFILE%\go\bin` to your user `PATH`.
 
 ### Linux and macOS
 
-Install Go 1.26+ and the system package manager for your platform, then:
+Install Go 1.26+ and your platform's package manager, then:
 
 ```sh
 git clone https://github.com/sakshamcozykun/Kamui
@@ -48,78 +99,107 @@ cd Kamui
 sh scripts/setup.sh
 ```
 
-The script installs Kamui, then shows the same feature menu as Windows. It uses
-apt, dnf, pacman, or Homebrew to install playback tools only when you select a
-playback feature. Package installation may ask for administrator approval.
-At the feature menu, press Enter for movie search and browser links only, enter
-multiple choices such as `2,4`, or type `all`.
+The script shows the same feature menu as Windows. It uses `apt`, `dnf`,
+`pacman`, or Homebrew to install playback tools only when you select a playback
+feature, and package installation may ask for administrator approval. Press
+Enter for movie search and browser links only, enter multiple choices such as
+`2,4`, or type `all`.
 
-From the repository root, `bash install.sh` checks the Go version, builds
-Kamui into `$HOME/.local/bin`, then asks which features you want. It installs
-`mpv`, `yt-dlp`, and `ffmpeg` only if you select terminal playback, YouTube
-streaming, or music/radio. Add `$HOME/.local/bin` to `PATH` if needed.
+From the repository root you can also run:
 
-If you choose only movie search and browser links, the media tools are skipped.
-The other built-in commands remain available either way. Install playback tools
-later by running `kamui doctor`.
+```sh
+bash install.sh   # builds into $HOME/.local/bin and offers the same feature menu
+```
 
-To install the latest Go module without cloning:
+Add `$HOME/.local/bin` to `PATH` if needed.
+
+### Go install
 
 ```sh
 go install github.com/sakshamcozykun/kamui@latest
 ```
 
-That installs the Go CLI only. Install `mpv`, `yt-dlp`, and `ffmpeg` separately
-if you want playback features.
+This installs the CLI only. Add `mpv`, `yt-dlp`, and `ffmpeg` separately for
+playback; `kamui doctor` can install them for you on Windows, macOS, and most
+Linux distributions. The non-playback commands work either way.
 
 ## Quick start
 
 ```sh
-kamui                         # command overview
-kamui "Dune"                  # show movie details and browser links
-kamui play "Dune"             # attempt playback
-kamui select "Dune"           # choose a result and print its browser link
-kamui music "artist - track"  # find tracks, then play or start radio
-kamui stream "https://..."    # resolve a supported URL and play in mpv
-kamui doctor                  # check or install playback tools
+kamui                          # show the command overview
+kamui "Dune"                   # metadata and browser links
+kamui play "Dune"              # try to play in mpv
+kamui select "Dune"            # choose a source and print its link
+kamui anime "frieren"          # anime sources only
+kamui manga "berserk"          # manga and comic sources only
+kamui book "dune"              # ebook sources
+kamui music "pink floyd"       # search tracks, play, or start radio
+kamui stream "https://..."     # play a direct or supported platform URL
+kamui doctor                   # check or install playback tools
 ```
+
+Flags belong to the command, and go before the title:
+
+```sh
+kamui play --pick "Dune"
+kamui search --json --section "streaming" "Dune"
+kamui sources --starred --section "anime"
+```
+
+Run `kamui help` for the command list, or `kamui <command> --help` for flags and
+examples.
 
 ## Commands
 
-| Command | Purpose |
+| Command | What it does |
 | --- | --- |
-| `kamui <title>` | Show movie metadata and matching browser links |
-| `kamui play <title>` | Try to play a title in `mpv`; prints a browser link if playback fails |
-| `kamui select <title>` | Choose a result and print its page link |
-| `kamui search <title>` | Search reachable sources without playback |
-| `kamui anime <title>` | Search only anime streaming sources (including donghua) |
-| `kamui manga <title>` | Search only manga and comic reading sources |
-| `kamui book <title>` | Search ebook libraries and public-domain/PDF sources |
-| `kamui pdf <title>` | Search PDF and full-text ebook catalogues (not store pages) |
+| `kamui <title>` | Look up metadata and print matching browser links |
+| `kamui play <title>` | Try to play in `mpv`, falling back to browser links |
+| `kamui select <title>` | Choose a result, set quality/language, print its link |
+| `kamui search <title>` | Search reachable sources in parallel, no playback |
+| `kamui anime <title>` | Search anime streaming sources only |
+| `kamui manga <title>` | Search manga and comic reading sources only |
+| `kamui book <title>` | Search ebook libraries and public-domain sources |
+| `kamui pdf <title>` | Search PDF and full-text ebook catalogues |
 | `kamui novel <title>` | Search light novel and web novel sources |
-| `kamui music <query>` | Choose among music results and play audio or a radio mix |
-| `kamui stream <url>` | Resolve direct media, YouTube, Vimeo, or Twitch URLs and play them in `mpv` |
-| `kamui sources` | List sources, with optional section and starred filters |
-| `kamui probe` | Check reachability; cached results can be refreshed |
+| `kamui music <query>` | Search music, play a track, or start a radio mix |
+| `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch page |
+| `kamui sources` | List catalogue sources by section |
+| `kamui probe` | Check source reachability and cache the results |
+| `kamui library add/remove <title>` | Edit your watchlist |
+| `kamui library watchlist/history` | Show your watchlist or recent searches |
 | `kamui doctor` | Check dependencies and offer to install missing tools |
-| `kamui library add/remove <title>` | Manage your watchlist |
-| `kamui library watchlist/history` | View saved titles and recent searches |
-| `kamui config` | Show configuration status |
-| `kamui poster` | Configure the OMDb API key |
+| `kamui config` | Show config file location and OMDb key status |
+| `kamui poster` | Save an OMDb API key for ratings and posters |
 
-Use `kamui <command> --help` for flags and examples. Put flags before the title.
+### Useful flags
+
+| Flag | Commands | Purpose |
+| --- | --- | --- |
+| `--max N` | `play`, `search`, `sources`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Use only the first N catalogue sources |
+| `--workers N` | `play`, `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Parallel workers |
+| `--timeout 5s` | `play`, `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Per-site timeout |
+| `--pick` | `play` | Show a list and choose a result |
+| `--section <text>` | `search`, `sources`, `probe` | Filter by catalogue section |
+| `--starred` | `sources` | Show hand-picked sources only |
+| `--refresh` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Re-probe sites or ignore cached results |
+| `--limit N` | `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Maximum results to show |
+| `--json` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Print raw JSON instead of a table |
+| `--lang`, `--quality` | `select` | Filter sources by language or quality |
+| `--debug` | `play`, `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Show what each site did |
 
 ## Source lists
 
 The main catalogue comes from the [FMHY wiki](https://github.com/fmhy/edit).
-Kamui also includes a smaller set of sources curated from
+Kamui also bundles a small curated set from
 [EverythingMoe](https://everythingmoe.com/),
 [awesome-anime-sources](https://github.com/anshumanv/awesome-anime-sources),
-[Awesome Piracy](https://github.com/Igglybuff/awesome-piracy) and
+[Awesome Piracy](https://github.com/Igglybuff/awesome-piracy), and
 [Awesome Entertainment](https://github.com/OshekharO/awesome-entertainment).
-They appear under `OTHER LISTS` in `kamui sources`, and the `anime`, `manga`,
-`book`, `pdf` and `novel` commands always include them. Sites that are
-unreachable from your network are skipped by the reachability probe.
+
+Those extras appear under `OTHER LISTS` in `kamui sources`, and the `anime`,
+`manga`, `book`, `pdf`, and `novel` commands always include them. Sites that
+are unreachable from your network are skipped by the reachability probe.
 
 `kamui book` and `kamui pdf` use book-specific search URLs and tolerate
 punctuation variants in titles (for example `F*ck` matching `fuck`). `kamui pdf`
@@ -128,60 +208,137 @@ such as Open Library are filtered out because they often only offer a "buy"
 link. Availability still depends on the site, and results are links rather than
 guarantees that a particular file is downloadable.
 
+## Music and radio
+
+`kamui music` looks up tracks with `yt-dlp`, prints the top matches, and asks
+whether to play the track or start a similar-song radio queue. Radio resolves a
+set of related YouTube tracks and hands them to `mpv` in one playlist, so the
+audio keeps going without another prompt.
+
+```sh
+kamui music "daft punk"
+kamui music "https://www.youtube.com/watch?v=..."
+```
+
+Music playback needs `mpv` and `yt-dlp`; `ffmpeg` is recommended and is
+installed by the setup scripts.
+
+Music playback first hands yt-dlp's resolved audio URL to `mpv`. Some networks
+reject those signed Google URLs with `403 Forbidden`. When direct playback
+fails, Kamui retries with YouTube's Android player client, letting yt-dlp stream
+the audio into `mpv` over stdin. That fallback is more compatible but does not
+support seeking. If your network blocks Google entirely, set `KAMUI_PROXY` to
+an HTTP or SOCKS proxy URL; it is passed to both yt-dlp and `mpv`.
+
+## Streaming and resolvers
+
+`kamui stream <url>` accepts direct MP4, WebM, Matroska, HLS (`.m3u8`), and DASH
+(`.mpd`) URLs, plus supported pages from YouTube, Vimeo, and Twitch. Extraction
+runs locally through `yt-dlp`; `mpv` receives the resolved media URL. No external
+decoding API is used.
+
+Access controls and DRM are not bypassed. A site can still reject playback
+because of login, region, age, or URL expiry requirements. Use the stream
+command only with media you have permission to access.
+
+Adding another platform means adding a `stream.Resolver` and registering it in
+[`internal/stream`](internal/stream).
+
 ## Configuration
 
-Movie ratings and details use OMDb. Get an API key at
-[omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx), then run:
+Movie ratings, details, and posters use [OMDb](https://www.omdbapi.com/). Get a
+free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx), then
+run:
 
 ```sh
 kamui poster
 ```
 
-Kamui saves the key in your per-user config. Alternatively, set
-`OMDB_API_KEY` in the environment.
+Alternatively, set `OMDB_API_KEY` in your environment. The key is stored in the
+per-user config file with owner-only permissions.
 
-Wiki and probe caches are kept under the operating system's user cache
-directory. Watchlist and search history are stored in the user config folder.
+| Data | Location |
+| --- | --- |
+| Config and watchlist | User config directory: `%APPDATA%\kamui` (Windows), `~/.config/kamui` or `$XDG_CONFIG_HOME/kamui` (Linux), `~/Library/Application Support/kamui` (macOS) |
+| Wiki and probe cache | User cache directory: `%LOCALAPPDATA%\kamui` (Windows), `~/.cache/kamui` (Linux), `~/Library/Caches/kamui` (macOS) |
+| Probe cache lifetime | 12 hours, or until you pass `--refresh` |
 
-## Search and playback notes
+`kamui config` prints the exact config path on your machine.
+
+## How it works
+
+```
+title
+  │
+  ├─ IMDb suggestion API ──► pick the right release
+  │        └─ OMDb ──► ratings, runtime, genre, plot, poster
+  │
+  ├─ FMHY wiki + curated lists ──► source catalogue (cached, ETag-aware)
+  │        └─ probe ──► alive / blocked / dead (cached 12 h)
+  │               └─ parallel HTML search ──► ranked, deduped links
+  │
+  └─ embed providers (VidSrc, 2Embed, VidLink)
+           └─ yt-dlp resolution ──► mpv
+```
 
 Kamui uses generic server-rendered HTML search patterns rather than a scraper
-for every individual site. JavaScript-only result pages may not return results.
-`kamui doctor` checks that `mpv`, `yt-dlp`, and `ffmpeg` are installed and
-available. The poster preview uses terminal text rendering; its appearance
-depends on terminal color and character support.
+for every individual site. JavaScript-only result pages may not return results;
+`kamui play` falls back to browser links when a direct stream cannot be
+extracted.
 
-Music playback first hands yt-dlp's resolved audio URL to `mpv`. Some networks
-reject those signed Google URLs with `403 Forbidden`, while Windows may work
-because it uses a different route or player client. When direct playback fails,
-Kamui automatically retries with YouTube's Android player client, letting
-yt-dlp stream the audio into `mpv` over stdin. This fallback is more compatible
-but does not support seeking. If your network blocks Google entirely, set
-`KAMUI_PROXY` to an HTTP or SOCKS proxy URL; it is passed to both yt-dlp and
-`mpv`.
+### Repository layout
 
-### Stream resolvers
+| Path | Responsibility |
+| --- | --- |
+| `cmd/` | Cobra commands, prompts, and terminal output |
+| `internal/fmhy/` | Fetch, parse, and cache the FMHY wiki |
+| `internal/extras/` | Curated sources from lists outside FMHY |
+| `internal/probe/` | Source reachability checks and cache |
+| `internal/search/` | Parallel search, ranking, dedupe |
+| `internal/imdb/` | IMDb suggestions, OMDb details, poster rendering |
+| `internal/adapter/` | Embed-provider adapters |
+| `internal/stream/` | URL resolvers (direct media, YouTube, Vimeo, Twitch) |
+| `internal/player/` | `yt-dlp` extraction and `mpv` playback |
+| `internal/library/` | Watchlist and search history |
+| `internal/browser/` | Open links in the default browser |
 
-`kamui stream <url>` accepts direct MP4, WebM, Matroska, HLS (`.m3u8`), and
-DASH (`.mpd`) URLs, plus supported pages from YouTube, Vimeo, and Twitch.
-Platform extraction runs locally through `yt-dlp`; `mpv` receives the resolved
-media URL. No external decoding API is used. Access controls and DRM are not
-bypassed, and a site can still reject playback because of login, region, age,
-or URL expiration requirements.
+## Troubleshooting
 
-The initial platform adapters target three widely used general video services:
+**`kamui` is not recognized**
 
-| Platform | Why it is included | What makes URL resolution non-trivial |
-| --- | --- | --- |
-| YouTube | Broad public video and live-video coverage | Playback URLs can be short-lived and served through adaptive formats or manifests; yt-dlp tracks the site's changing player logic. |
-| Vimeo | Common creator, portfolio, and embedded video hosting | Privacy settings and adaptive HLS/DASH delivery can affect which media URLs are available to the current viewer. |
-| Twitch | Major live-stream and video-on-demand platform | Live playback uses changing HLS playlists and session-specific access details; live and archived video URLs behave differently. |
+Ensure `%USERPROFILE%\go\bin` (Windows) or `$HOME/.local/bin` / `$HOME/go/bin`
+(Linux, macOS) is on `PATH`, then open a new terminal.
 
-These are supported video platforms rather than a ranking of third-party
-embedded hosts. yt-dlp's extractor list is broad and changes over time; support
-for any site is not guaranteed. Add another `stream.Resolver` and register it
-in `internal/stream` to extend the pipeline. Use the stream command only with
-media you have permission to access.
+**No results**
+
+Many sites render results with JavaScript, and sites change often. Try
+`kamui probe --refresh`, a different `--section`, or more sources with
+`kamui search --max 150 "title"`. Category commands such as `kamui manga` skip
+sites that are unreachable from your network.
+
+**Playback fails**
+
+Run `kamui doctor` and install anything missing. Some sources require a login,
+a specific region, or are DRM-protected; Kamui does not bypass those. Try
+`kamui select` to open the source in your browser instead.
+
+**Music stops with a 403 error**
+
+Your network is rejecting the signed YouTube URL. Kamui already retries with a
+more compatible player client; if that also fails, set `KAMUI_PROXY` to a proxy
+you are allowed to use.
+
+**The poster looks wrong**
+
+Poster rendering depends on terminal color and character support. Kamui uses
+sixel, kitty, iTerm2, or a half-block fallback through
+[goimg](https://github.com/Sakshamcozykun/goimg). A truecolor terminal gives the
+best result.
+
+**The first run is slow**
+
+Kamui probes sources before searching. Results are cached for 12 hours, so later
+runs are much faster. Use `--max` to search fewer sources.
 
 ## Development
 
@@ -190,5 +347,27 @@ go test ./...
 go build ./...
 ```
 
-GitHub Actions tests and builds on Linux and Windows. Pushing a `v*` tag builds
-release binaries for Windows, Linux, and macOS (amd64 and arm64).
+GitHub Actions runs tests and builds on Linux and Windows. Pushing a `v*` tag
+builds release binaries for Windows, Linux, and macOS (amd64 and arm64).
+
+Contributions are welcome. For a new source list, resolver, or output feature,
+open an issue first with the command you ran and the output you expected. Keep
+changes small, add tests for parsing or ranking logic, and run `go test ./...`
+before opening a pull request.
+
+## Acknowledgements
+
+- [FMHY](https://fmhy.net) for the community-maintained source catalogue
+- [EverythingMoe](https://everythingmoe.com/) and the awesome-list maintainers
+  behind the curated extras
+- [mpv](https://mpv.io), [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
+  [FFmpeg](https://ffmpeg.org) for playback and extraction
+- [goimg](https://github.com/Sakshamcozykun/goimg) for terminal image rendering
+- [Cobra](https://github.com/spf13/cobra) for the CLI
+
+## Disclaimer
+
+Kamui is a search and playback front end. It does not host media, and the
+catalogue points at third-party sites that can change or disappear. Use it only
+with media you are allowed to access, and follow the laws and terms that apply
+to you.

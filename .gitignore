@@ -9,3 +9,9 @@
 # editor
 .idea/
 .vscode/
+
+# local Go caches
+.gocache/
+.gomodcache/
+
+docs/screenshots/*.html
