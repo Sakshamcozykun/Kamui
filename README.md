@@ -371,3 +371,7 @@ Kamui is a search and playback front end. It does not host media, and the
 catalogue points at third-party sites that can change or disappear. Use it only
 with media you are allowed to access, and follow the laws and terms that apply
 to you.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
