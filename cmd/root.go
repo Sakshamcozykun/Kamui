@@ -23,8 +23,11 @@ var rootCmd = &cobra.Command{
 	Short: "Search media sources and play results from your terminal",
 	Long: `kamui searches listed media sources and provides playback from your terminal.
 
-With no subcommand, a title is searched and played:
+With no subcommand, a title is looked up and matching browser links are printed:
   kamui "toy story 4"
+
+To play a title in mpv:
+  kamui play "toy story 4"
 
 Subcommands:
   sources   list available sources
@@ -60,6 +63,13 @@ func Execute() error {
 	if len(args) == 0 {
 		printWelcome()
 		return nil
+	}
+	if args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+		if len(args) > 1 {
+			rootCmd.SetArgs(append(args[1:], "--help"))
+			return rootCmd.Execute()
+		}
+		return rootCmd.Help()
 	}
 	if isSubcommand(args[0]) {
 		return rootCmd.Execute()
