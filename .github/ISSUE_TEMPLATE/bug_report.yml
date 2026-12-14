@@ -1,0 +1,85 @@
+name: Bug report
+description: Something in Kamui does not behave as documented
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. A short, reproducible report is
+        much easier to fix than a long one, so focus on the command and its output.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What Kamui did, including the full error text if there is one.
+      placeholder: |
+        `kamui play "dune part two"` printed "no results" even though the title
+        exists on several sites.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: Include every flag. If the problem only happens with one title, use that title.
+      render: shell
+      placeholder: kamui --max 50 play "dune part two"
+    validations:
+      required: true
+
+  - type: textarea
+    id: debug-output
+    attributes:
+      label: Debug output
+      description: |
+        Re-run with `--debug` (or `go run . <args>` from a checkout) and paste the
+        relevant part. Remove any paths or proxy URLs you do not want to share.
+      render: shell
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Kamui is affected?
+      multiple: true
+      options:
+        - Search and source coverage
+        - Playback and stream resolution
+        - Music and radio
+        - Catalogue and probing
+        - Posters and terminal output
+        - Library, config and CLI
+        - Build, release or packaging
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and architecture, Go version, and the versions of mpv and yt-dlp if relevant.
+      placeholder: Windows 11 amd64, Go 1.26.0, mpv 0.39.0, yt-dlp 2026.11.15
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and did not find a duplicate.
+          required: true
+        - label: I can reproduce this on the latest `main`.
+          required: false
