@@ -28,6 +28,7 @@ func NewRegistry(ytDLPPath string) *Registry {
 	r.Register(YtDlpPlatform{Label: "YouTube", Hosts: []string{"youtube.com", "youtu.be", "youtube-nocookie.com"}, YtDLPPath: ytDLPPath})
 	r.Register(YtDlpPlatform{Label: "Vimeo", Hosts: []string{"vimeo.com", "player.vimeo.com"}, YtDLPPath: ytDLPPath})
 	r.Register(YtDlpPlatform{Label: "Twitch", Hosts: []string{"twitch.tv", "clips.twitch.tv"}, YtDLPPath: ytDLPPath})
+	r.Register(YtDlpPlatform{Label: "Dailymotion", Hosts: []string{"dailymotion.com", "dai.ly"}, YtDLPPath: ytDLPPath})
 	return r
 }
 
@@ -52,7 +53,7 @@ func (r *Registry) Resolve(ctx context.Context, rawURL string) (string, string, 
 		}
 		return resolved, resolver.Name(), nil
 	}
-	return "", "", fmt.Errorf("unsupported URL host %q; supported platforms are YouTube, Vimeo, Twitch, and direct media files", u.Hostname())
+	return "", "", fmt.Errorf("unsupported URL host %q; supported platforms are YouTube, Vimeo, Twitch, Dailymotion, and direct media files", u.Hostname())
 }
 
 // DirectMedia passes through common direct media and manifest URLs. mpv handles
