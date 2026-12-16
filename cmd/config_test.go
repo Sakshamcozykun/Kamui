@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -99,7 +100,7 @@ func TestConfigReportsOfflineDiagnostics(t *testing.T) {
 			"Config file: " + filepath.Join(configDir, "config.json"),
 			"OMDb key: configured",
 			"Cache directory: " + cache,
-			"Catalogue cache: 3h10m0s old",
+			"Video catalogue cache: cached 3h10m ago",
 			"Probe cache: 2 entries (" + state.name + ")",
 			"Library: 1 watchlist, 2 history",
 			"Tools: mpv found, yt-dlp missing, ffmpeg missing",
@@ -121,7 +122,7 @@ func TestConfigDoesNotCreateDirectories(t *testing.T) {
 	t.Setenv("OMDB_API_KEY", "")
 	output := runConfigTest(t)
 	for _, want := range []string{
-		"OMDb key: not configured", "Catalogue cache: missing",
+		"OMDb key: not configured", "Video catalogue cache: missing",
 		"Probe cache: missing", "Library: 0 watchlist, 0 history",
 	} {
 		if !strings.Contains(output, want) {
@@ -132,5 +133,55 @@ func TestConfigDoesNotCreateDirectories(t *testing.T) {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			t.Errorf("status must not create %s: %v", dir, err)
 		}
+	}
+}
+
+func TestConfigUnavailableCacheDirectory(t *testing.T) {
+	var out bytes.Buffer
+	printCacheStatus(&out, "", time.Unix(0, 0))
+	want := "Cache directory: unavailable\nVideo catalogue cache: unavailable\nProbe cache: unavailable\n"
+	if out.String() != want {
+		t.Fatalf("unexpected cache diagnostics: %q", out.String())
+	}
+}
+
+func TestConfigMalformedDiagnosticsDoNotLeak(t *testing.T) {
+	configDir, cache := setConfigTestDirs(t)
+	const marker = "SYNTHETIC-PRIVATE-CONTENTS"
+	t.Setenv("OMDB_API_KEY", "")
+	for _, file := range []string{filepath.Join(configDir, "library.json"), filepath.Join(cache, "probe.json")} {
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(`{"unexpected":"`+marker+`"`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := runConfigTest(t)
+	for _, want := range []string{"Library: unavailable (invalid data)", "Probe cache: unavailable (invalid data)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, marker) {
+		t.Fatal("diagnostics leaked fixture contents")
+	}
+}
+
+func TestConfigDurationAndPermissionDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{-time.Minute, "<1m"}, {59 * time.Second, "<1m"}, {10 * time.Minute, "10m"},
+		{time.Hour, "1h"}, {3*time.Hour + 10*time.Minute + 59*time.Second, "3h10m"},
+	} {
+		if got := cacheAge(tc.d); got != tc.want {
+			t.Errorf("age %v: %q, want %q", tc.d, got, tc.want)
+		}
+	}
+	err := fmt.Errorf("reading private fixture: %w", os.ErrPermission)
+	if got := diagnosticError(err); got != "permission denied" {
+		t.Errorf("permission diagnostic %q, want fixed message", got)
 	}
 }
