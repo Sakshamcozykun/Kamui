@@ -163,7 +163,7 @@ examples.
 | `kamui pdf <title>` | Search PDF and full-text ebook catalogues |
 | `kamui novel <title>` | Search light novel and web novel sources |
 | `kamui music <query>` | Search music, play a track, or start a radio mix |
-| `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch page |
+| `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch/Dailymotion page |
 | `kamui sources` | List catalogue sources by section |
 | `kamui probe` | Check source reachability and cache the results |
 | `kamui library add/remove <title>` | Edit your watchlist |
@@ -233,9 +233,9 @@ an HTTP or SOCKS proxy URL; it is passed to both yt-dlp and `mpv`.
 ## Streaming and resolvers
 
 `kamui stream <url>` accepts direct MP4, WebM, Matroska, HLS (`.m3u8`), and DASH
-(`.mpd`) URLs, plus supported pages from YouTube, Vimeo, and Twitch. Extraction
-runs locally through `yt-dlp`; `mpv` receives the resolved media URL. No external
-decoding API is used.
+(`.mpd`) URLs, plus supported pages from YouTube, Vimeo, Twitch, and Dailymotion.
+Extraction runs locally through `yt-dlp`; `mpv` receives the resolved media URL.
+No external decoding API is used.
 
 Access controls and DRM are not bypassed. A site can still reject playback
 because of login, region, age, or URL expiry requirements. Use the stream
@@ -297,7 +297,7 @@ extracted.
 | `internal/search/` | Parallel search, ranking, dedupe |
 | `internal/imdb/` | IMDb suggestions, OMDb details, poster rendering |
 | `internal/adapter/` | Embed-provider adapters |
-| `internal/stream/` | URL resolvers (direct media, YouTube, Vimeo, Twitch) |
+| `internal/stream/` | URL resolvers (direct media, YouTube, Vimeo, Twitch, Dailymotion) |
 | `internal/player/` | `yt-dlp` extraction and `mpv` playback |
 | `internal/library/` | Watchlist and search history |
 | `internal/browser/` | Open links in the default browser |
