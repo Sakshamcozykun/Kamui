@@ -168,6 +168,7 @@ examples.
 | `kamui probe` | Check source reachability and cache the results |
 | `kamui library add/remove <title>` | Edit your watchlist |
 | `kamui library watchlist/history` | Show your watchlist or recent searches |
+| `kamui library play [title]` | Play a watchlist entry, or pick from the list when no title is given |
 | `kamui doctor` | Check dependencies and offer to install missing tools |
 | `kamui config` | Show config file location and OMDb key status |
 | `kamui poster` | Save an OMDb API key for ratings and posters |
