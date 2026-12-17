@@ -164,7 +164,11 @@ func playQuery(title string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
+	searchTitle := title
+	if strings.TrimSpace(movie.Title) != "" {
+		searchTitle = movie.Title
+	}
+	fmt.Fprintf(os.Stderr, "searching %d live sites for %q...\n", len(alive), searchTitle)
 
 	cfg := search.DefaultConfig()
 	cfg.Workers = 32
@@ -178,12 +182,12 @@ func playQuery(title string) error {
 
 	searchCtx, cancelSearch := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancelSearch()
-	searchResults, _ := search.Run(searchCtx, alive, title, cfg)
+	searchResults, _ := search.Run(searchCtx, alive, searchTitle, cfg)
 	if len(searchResults) == 0 {
 		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
 		cfg.Timeout = 15 * time.Second
 		retryCtx, cancelRetry := context.WithTimeout(context.Background(), 2*time.Minute)
-		searchResults, _ = search.Run(retryCtx, sources, title, cfg)
+		searchResults, _ = search.Run(retryCtx, sources, searchTitle, cfg)
 		cancelRetry()
 	}
 	if len(searchResults) == 0 {
@@ -225,9 +229,6 @@ var yearRe = regexp.MustCompile(`\b(19|20)\d{2}\b`)
 // sequelRe matches sequel indicators in titles.
 var sequelRe = regexp.MustCompile(`(?i)\b(part\s*[234]|part\s*(two|three|four|five)|[234]\s*:|\bII\b|\bIII\b|\bIV\b|sequel)\b`)
 
-// excludedHosts are domains that are not media streaming sites.
-var excludedHosts = []string{"github.com", "wikipedia.org", "reddit.com", "imdb.com"}
-
 // filterByMovie filters search results to match a specific movie (title + year).
 // It excludes sequels when the target is not itself a sequel, and filters by
 // the selected year so "Dune (2021)" returns Dune Part 1, not Part 2/3.
@@ -241,18 +242,8 @@ func filterByMovie(results []search.Result, movie imdb.Movie) []search.Result {
 		t := strings.ToLower(r.Title)
 
 		// Skip non-media domains (GitHub, Wikipedia, etc.).
-		if u, err := url.Parse(r.URL); err == nil {
-			host := strings.ToLower(u.Hostname())
-			excluded := false
-			for _, bad := range excludedHosts {
-				if host == bad || strings.HasSuffix(host, "."+bad) {
-					excluded = true
-					break
-				}
-			}
-			if excluded {
-				continue
-			}
+		if u, err := url.Parse(r.URL); err == nil && isNonMediaHost(u.Hostname()) {
+			continue
 		}
 
 		// Skip sequels when the target is the original film.
@@ -305,7 +296,13 @@ func selectQuery(title string) error {
 		printMovieCard(movie)
 		selectedMovie = &movie
 	}
-	fmt.Fprintf(os.Stderr, "Searching browser links for %q...\n", title)
+	// Use IMDb's spelling of the title. It fixes omitted letters ("lafzo")
+	// and hyphenation ("spiderman") before the title is sent to site search.
+	searchTitle := title
+	if selectedMovie != nil && strings.TrimSpace(selectedMovie.Title) != "" {
+		searchTitle = selectedMovie.Title
+	}
+	fmt.Fprintf(os.Stderr, "Searching browser links for %q...\n", searchTitle)
 	fmt.Fprintln(os.Stderr, "Loading source catalogue...")
 	all, err := loadSources()
 	if err != nil {
@@ -316,7 +313,7 @@ func selectQuery(title string) error {
 	if len(all) > maxBrowserSearchSources {
 		all = all[:maxBrowserSearchSources]
 	}
-	fmt.Fprintf(os.Stderr, "Searching %d sites for %q...\n", len(all), title)
+	fmt.Fprintf(os.Stderr, "Searching %d sites for %q...\n", len(all), searchTitle)
 	cfg := search.DefaultConfig()
 	cfg.Workers = 24
 	cfg.Timeout = 3 * time.Second
@@ -333,9 +330,18 @@ func selectQuery(title string) error {
 	}
 	searchCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	results, _ := search.Run(searchCtx, alive, title, cfg)
+	results, _ := search.Run(searchCtx, alive, searchTitle, cfg)
 	if len(results) == 0 {
-		return fmt.Errorf("no results for %q", title)
+		// The fast pass can miss slow sites. Retry the full selected set with
+		// a longer timeout, including sites the availability probe skipped.
+		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
+		cfg.Timeout = 15 * time.Second
+		retryCtx, cancelRetry := context.WithTimeout(context.Background(), 2*time.Minute)
+		results, _ = search.Run(retryCtx, all, searchTitle, cfg)
+		cancelRetry()
+	}
+	if len(results) == 0 {
+		return fmt.Errorf("no results for %q", searchTitle)
 	}
 
 	// Filter results to match the selected movie (year + title), then dedupe

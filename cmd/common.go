@@ -13,6 +13,45 @@ import (
 
 const probeTTL = 12 * time.Hour
 
+// nonMediaHosts are domains the wiki lists for discussion, metadata or tools
+// rather than streaming. Probing and searching them wastes workers and can
+// produce links that are not playable.
+var nonMediaHosts = []string{
+	"github.com",
+	"githubusercontent.com",
+	"wikipedia.org",
+	"reddit.com",
+	"imdb.com",
+	"google.com",
+	"fmhy.net",
+}
+
+// isNonMediaHost reports whether host is, or belongs to, one of the metadata
+// hosts above.
+func isNonMediaHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, bad := range nonMediaHosts {
+		if host == bad || strings.HasSuffix(host, "."+bad) {
+			return true
+		}
+	}
+	return false
+}
+
+// searchableSources removes wiki entries that cannot be searched as streaming
+// sites. It runs before probing so --max and worker limits are spent on real
+// sources.
+func searchableSources(sources []fmhy.Source) []fmhy.Source {
+	out := make([]fmhy.Source, 0, len(sources))
+	for _, s := range sources {
+		if isNonMediaHost(s.Host()) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // cacheDir returns ~/.cache/kamui on Linux, or "" if the OS will not say,
 // which disables caching.
 func cacheDir() string {
@@ -141,9 +180,14 @@ func sourcesMatching(sources []fmhy.Source, match func(path string) bool) []fmhy
 }
 
 // loadSources fetches (or reads from cache) the video wiki and returns its
-// deduplicated sources, including sites curated from other community lists.
+// deduplicated, searchable sources, including sites curated from other
+// community lists.
 func loadSources() ([]fmhy.Source, error) {
-	return loadDoc(fmhy.DocVideo)
+	sources, err := loadDoc(fmhy.DocVideo)
+	if err != nil {
+		return nil, err
+	}
+	return searchableSources(sources), nil
 }
 
 // loadReadingSources fetches the books/comics wiki.
