@@ -14,16 +14,36 @@ type Entry struct {
 }
 type Store struct{ path string }
 
-func New() (*Store, error) {
+func userStore() (*Store, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
 	}
-	dir = filepath.Join(dir, "kamui")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	return &Store{path: filepath.Join(dir, "kamui", "library.json")}, nil
+}
+
+func New() (*Store, error) {
+	s, err := userStore()
+	if err != nil {
 		return nil, err
 	}
-	return &Store{path: filepath.Join(dir, "library.json")}, nil
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Counts reads the library once without creating a directory or exposing titles.
+func Counts() (watchlist, history int, err error) {
+	s, err := userStore()
+	if err != nil {
+		return 0, 0, err
+	}
+	data, err := s.load()
+	if err != nil {
+		return 0, 0, err
+	}
+	return len(data["watchlist"]), len(data["history"]), nil
 }
 func (s *Store) load() (map[string][]Entry, error) {
 	data := map[string][]Entry{}
