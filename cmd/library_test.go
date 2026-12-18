@@ -23,6 +23,7 @@ func TestMatchWatchlist(t *testing.T) {
 		{"ambiguous", "d", []string{"Dune Part Two", "Hello World"}},
 		{"no match", "zzz", nil},
 		{"empty query", "", []string{"Dune Part Two", "Hello World"}},
+		{"spaces", "   dune", []string{"Dune Part Two"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

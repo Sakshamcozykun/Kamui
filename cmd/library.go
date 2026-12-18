@@ -15,6 +15,7 @@ var libraryCmd = &cobra.Command{Use: "library", Short: "Manage your watchlist an
 
 func matchWatchlist(entries []library.Entry, query string) []library.Entry {
 	var matches []library.Entry
+	query = strings.TrimSpace(query)
 	for _, e := range entries {
 		if strings.Contains(strings.ToLower(e.Title), strings.ToLower(query)) {
 			matches = append(matches, e)
@@ -61,7 +62,7 @@ func init() {
 	}}
 
 	play := &cobra.Command{Use: "play [title]", Short: "Play a title from your watchlist", RunE: func(cmd *cobra.Command, args []string) error {
-		query := strings.Join(args, " ")
+		query := strings.TrimSpace(strings.Join(args, " "))
 		s, e := library.New()
 		if e != nil {
 			return e
@@ -78,14 +79,15 @@ func init() {
 			for i, e := range entries {
 				fmt.Printf("%d. %s\n", i+1, e.Title)
 			}
-			fmt.Fprint(os.Stderr, "Choice: ")
+			fmt.Fprint(os.Stderr, "\nEnter the number of your choice: ")
 			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 			if err != nil {
 				return fmt.Errorf("read choice: %w", err)
 			}
 			choice, err := strconv.Atoi(strings.TrimSpace(line))
 			if err != nil || choice < 1 || choice > len(entries) {
-				return fmt.Errorf("invalid choice")
+				fmt.Fprintln(os.Stderr, "Invalid choice, showing first result.")
+				return playQuery(entries[0].Title)
 			}
 			return playQuery(entries[choice-1].Title)
 		}
@@ -96,14 +98,13 @@ func init() {
 			return fmt.Errorf("%q: no such title in watchlist", query)
 		} else if len(matches) == 1 {
 			return playQuery(matches[0].Title)
-		} else if len(matches) > 1 {
+		} else {
 			fmt.Printf("%q matches multiple watchlist entries:\n", query)
 			for i, m := range matches {
 				fmt.Printf("%d. %s\n", i+1, m.Title)
 			}
 			return fmt.Errorf("%q is ambiguous; be more specific", query)
 		}
-		return nil
 	}}
 	libraryCmd.AddCommand(add, remove, play)
 }
