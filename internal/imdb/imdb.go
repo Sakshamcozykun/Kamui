@@ -185,7 +185,10 @@ func (c *Client) Search(ctx context.Context, query string) ([]Movie, error) {
 			}
 			return 1
 		}
-		if a.Year != b.Year {
+		// Otherwise keep IMDB's relevance order. Sorting unrelated titles by
+		// year pushes a 2026 parody above Spider-Man 2 (2004) and above the
+		// real film when the query has a typo.
+		if strings.EqualFold(a.Title, b.Title) && a.Year != b.Year {
 			if a.Year > b.Year {
 				return -1
 			}

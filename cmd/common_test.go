@@ -112,6 +112,21 @@ func TestPDFSourcesIncludeCataloguesButNotMetadataSites(t *testing.T) {
 	}
 }
 
+func TestSearchableSourcesDropsMetadataHosts(t *testing.T) {
+	sources := []fmhy.Source{
+		{Name: "Adblocker", URL: "https://www.reddit.com/r/FREEMEDIAHECKYEAH/"},
+		{Name: "Extension", URL: "https://github.com/fmhy/edit/blob/main/notes.md"},
+		{Name: "Streaming CSE", URL: "https://cse.google.com/cse?cx=123"},
+		{Name: "ArrowTV", URL: "https://arrowtv.net/"},
+		{Name: "CineLite", URL: "https://cinelite.st/"},
+	}
+
+	got := names(searchableSources(sources))
+	if !equalNames(got, []string{"ArrowTV", "CineLite"}) {
+		t.Fatalf("searchableSources = %v, want only streaming sites", got)
+	}
+}
+
 func TestCategorySelectors(t *testing.T) {
 	all := []fmhy.Source{
 		source("Specialty Streaming", "Anime Streaming"),

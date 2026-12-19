@@ -96,8 +96,8 @@ func runAnime(query string) error {
 
 	if animeDebug {
 		for _, a := range attempts {
-			fmt.Fprintf(os.Stderr, "  %-28s code=%-4s anchors=%-4s matched=%-3s %s\n",
-				a.Host, itoa(a.Code), itoa(a.Anchors), itoa(a.Matched), a.Err)
+			fmt.Fprintf(os.Stderr, "  %-28s code=%-4s anchors=%-4s matched=%-3s via=%-10s %s\n",
+				a.Host, itoa(a.Code), itoa(a.Anchors), itoa(a.Matched), a.Via, a.Err)
 		}
 	}
 

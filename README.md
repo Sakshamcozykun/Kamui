@@ -168,6 +168,7 @@ examples.
 | `kamui probe` | Check source reachability and cache the results |
 | `kamui library add/remove <title>` | Edit your watchlist |
 | `kamui library watchlist/history` | Show your watchlist or recent searches |
+| `kamui library play [title]` | Play a watchlist entry, or pick from the list when no title is given |
 | `kamui doctor` | Check dependencies and offer to install missing tools |
 | `kamui config` | Show config file location and OMDb key status |
 | `kamui poster` | Save an OMDb API key for ratings and posters |
@@ -281,8 +282,13 @@ title
            └─ yt-dlp resolution ──► mpv
 ```
 
-Kamui uses generic server-rendered HTML search patterns rather than a scraper
-for every individual site. JavaScript-only result pages may not return results;
+Kamui first tries the common generic search URLs, then reads the site's own
+search form or schema.org template, and extracts result links from embedded
+JSON (Next.js, JSON-LD and plain result payloads) as well as ordinary anchors.
+P-Stream sites are handled with their fast JSON APIs: `/api/search?q=` when it
+exists, or the public TMDB key in `/config.js` plus TMDB's multi-search
+endpoint. Everything stays on plain HTTP; no browser is launched. Sites that
+still render results exclusively in the browser may return nothing, and
 `kamui play` falls back to browser links when a direct stream cannot be
 extracted.
 
@@ -294,7 +300,7 @@ extracted.
 | `internal/fmhy/` | Fetch, parse, and cache the FMHY wiki |
 | `internal/extras/` | Curated sources from lists outside FMHY |
 | `internal/probe/` | Source reachability checks and cache |
-| `internal/search/` | Parallel search, ranking, dedupe |
+| `internal/search/` | Parallel HTTP search, embedded JSON/form discovery, P-Stream adapters, ranking, dedupe |
 | `internal/imdb/` | IMDb suggestions, OMDb details, poster rendering |
 | `internal/adapter/` | Embed-provider adapters |
 | `internal/stream/` | URL resolvers (direct media, YouTube, Vimeo, Twitch, Dailymotion) |
@@ -334,6 +340,11 @@ Poster rendering depends on terminal color and character support. Kamui uses
 sixel, kitty, iTerm2, or a half-block fallback through
 [goimg](https://github.com/Sakshamcozykun/goimg). A truecolor terminal gives the
 best result.
+
+Windows Terminal uses the half-block renderer because it does not display sixel
+by default. If your terminal supports a native image protocol, set
+`GOIMG_PROTOCOL` to `sixel`, `kitty`, `iterm2`, or `halfblock` to override the
+choice. `NO_COLOR=1` disables the poster.
 
 **The first run is slow**
 

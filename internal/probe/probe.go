@@ -224,20 +224,26 @@ func Save(path string, results []Result) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+// ReadSnapshot reads a cached result without enforcing an age limit.
+func ReadSnapshot(path string) (Snapshot, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return Snapshot{}, err
+	}
+	return snapshot, nil
+}
+
 // Load reads a snapshot that is no older than maxAge.
 func Load(path string, maxAge time.Duration) ([]Result, bool) {
 	if path == "" {
 		return nil, false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
-	}
-	var snapshot Snapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
-		return nil, false
-	}
-	if time.Since(snapshot.Taken) > maxAge {
+	snapshot, err := ReadSnapshot(path)
+	if err != nil || time.Since(snapshot.Taken) > maxAge {
 		return nil, false
 	}
 	return snapshot.Results, true

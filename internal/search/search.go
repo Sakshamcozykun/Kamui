@@ -59,6 +59,7 @@ type Attempt struct {
 	Code    int
 	Anchors int
 	Matched int
+	Via     string
 	Err     string
 }
 
@@ -125,6 +126,9 @@ var searchPaths = []string{
 	"/?s=%[1]s",
 	"/search/%[2]s",
 	"/search?keyword=%[1]s",
+	"/search?query=%[1]s",
+	"/?q=%[1]s",
+	"/search/movie/%[3]s",
 }
 
 // Run searches every source concurrently. It returns matched results and one
@@ -183,7 +187,7 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 	}
 	wg.Wait()
 
-	slices.SortFunc(results, func(a, b Result) int {
+	slices.SortStableFunc(results, func(a, b Result) int {
 		if c := int(b.Score*1000) - int(a.Score*1000); c != 0 {
 			return c
 		}
@@ -218,81 +222,163 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 		attempt.URL, attempt.Code, attempt.Anchors, attempt.Matched = candidate, code, anchors, len(found)
 		attempt.Err = err
 		if len(found) > 0 {
+			attempt.Via = "http"
 			return found, attempt
 		}
+	}
+
+	// The static search paths did not work. Many SPAs expose a different
+	// search form, a JSON payload, or a site-family API that is much faster
+	// than rendering the page in a browser.
+	found, via, code, links, err := fallbackSearch(ctx, client, base, tokens, query, source, cfg)
+	if len(found) > 0 {
+		attempt.Matched, attempt.Via, attempt.Code, attempt.Anchors, attempt.Err = len(found), via, code, links, ""
+		return found, attempt
+	}
+	if attempt.Err == "" && err != "" {
+		attempt.Err = err
 	}
 	return nil, attempt
 }
 
+// fallbackSearch runs after the generic search paths have all failed. It
+// tries the site's own search form/schema template, embedded JSON data and
+// finally the fast P-Stream APIs. Everything here uses plain HTTP; no browser
+// is launched.
+func fallbackSearch(ctx context.Context, client *http.Client, base string, tokens []string, query string, source fmhy.Source, cfg Config) ([]Result, string, int, int, string) {
+	var (
+		lastCode int
+		lastErr  string
+	)
+
+	body, code, err := getBody(ctx, client, base+"/", base, cfg)
+	lastCode = code
+	if err != nil {
+		lastErr = err.Error()
+	} else {
+		root, _ := url.Parse(base)
+		if out, links := matchHTML(string(body), root, tokens, source, cfg); len(out) > 0 {
+			return out, "embedded", code, links, ""
+		}
+		for _, route := range discoverSearchURLs(string(body), base, query) {
+			page, code, err := getBody(ctx, client, route, base, cfg)
+			if err != nil {
+				lastCode, lastErr = code, err.Error()
+				continue
+			}
+			lastCode = code
+			if out, links := matchHTML(string(page), root, tokens, source, cfg); len(out) > 0 {
+				return out, "discovered", code, links, ""
+			}
+		}
+	}
+
+	if out, ok, code, links := pstreamSearch(ctx, client, base, tokens, query, source, cfg); ok {
+		if len(out) > 0 {
+			return out, "pstream", code, links, ""
+		}
+		lastCode = code
+	}
+
+	return nil, "", lastCode, 0, lastErr
+}
+
 func fetchAndMatch(ctx context.Context, client *http.Client, target, base string, tokens []string, source fmhy.Source, cfg Config) ([]Result, int, int, string) {
+	body, code, err := getBody(ctx, client, target, base, cfg)
+	if err != nil {
+		return nil, code, 0, err.Error()
+	}
+	root, _ := url.Parse(base)
+	out, links := matchHTML(string(body), root, tokens, source, cfg)
+	return out, code, links, ""
+}
+
+// getBody fetches one URL with the configured timeout, user agent and body
+// limit. It returns the HTTP status code even when the request fails so
+// --debug can show what happened.
+func getBody(ctx context.Context, client *http.Client, target, base string, cfg Config) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, 0, 0, err.Error()
+		return nil, 0, err
 	}
 	ua := cfg.UserAgent
 	if ua == "" {
 		ua = userAgent
 	}
 	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Referer", base+"/")
+	if base != "" {
+		req.Header.Set("Referer", base+"/")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, 0, err.Error()
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, 0, fmt.Sprintf("http %d", resp.StatusCode)
+		return nil, resp.StatusCode, fmt.Errorf("http %d", resp.StatusCode)
 	}
-
 	body, err := io.ReadAll(io.LimitReader(resp.Body, cfg.MaxBytes))
 	if err != nil {
-		return nil, resp.StatusCode, 0, err.Error()
+		return nil, resp.StatusCode, err
 	}
+	return body, resp.StatusCode, nil
+}
 
-	root, _ := url.Parse(base)
+// matchHTML extracts candidate links from a page (plain anchors and embedded
+// JSON data) and keeps those whose title matches the query.
+func matchHTML(body string, root *url.URL, tokens []string, source fmhy.Source, cfg Config) ([]Result, int) {
 	seen := make(map[string]bool)
 	out := make([]Result, 0, cfg.PerSite)
-	anchors := 0
+	links := 0
 
-	for _, m := range anchorRe.FindAllStringSubmatch(string(body), -1) {
-		anchors++
-		title := cleanText(m[2])
-		href := cleanText(m[1])
+	try := func(title, href string) {
+		if len(out) >= cfg.PerSite {
+			return
+		}
+		title = cleanText(title)
+		href = cleanText(href)
 		if title == "" || href == "" || strings.HasPrefix(href, "#") {
-			continue
+			return
 		}
 		if strings.HasPrefix(href, "javascript:") || strings.HasPrefix(href, "mailto:") {
-			continue
+			return
 		}
 
 		absolute, err := resolve(root, href)
 		if err != nil || absolute.Host != root.Host {
-			continue // skip off-site ads and trackers
+			return // skip off-site ads and trackers
 		}
 		if seen[absolute.String()] {
-			continue
+			return
 		}
 
 		score, ok := scoreMatch(title, absolute.String(), tokens, source.Starred, cfg.Loose)
 		if !ok {
-			continue
+			return
 		}
 		seen[absolute.String()] = true
 		out = append(out, Result{
 			Site: source.Name, Title: title, URL: absolute.String(),
 			Score: score, Order: source.Order,
 		})
-		if len(out) >= cfg.PerSite {
-			break
-		}
 	}
 
-	return out, resp.StatusCode, anchors, ""
+	for _, m := range anchorRe.FindAllStringSubmatch(body, -1) {
+		links++
+		try(m[2], m[1])
+	}
+
+	for _, link := range jsonLinks(body) {
+		links++
+		try(link.Title, link.Href)
+	}
+
+	return out, links
 }
 
 // wordVariants returns the useful spellings of every word in s. Keeping the
@@ -357,15 +443,83 @@ func matchesToken(words map[string]bool, token string, loose bool) bool {
 		if words[variant] {
 			return true
 		}
-		if loose {
-			for word := range words {
-				if wildcardMatch(word, variant) || wildcardMatch(variant, word) {
-					return true
-				}
+		for word := range words {
+			// One-letter spelling drift is common in transliterated titles
+			// (lafzo/lafzon, kahani/kahaani). Try it for strict matches too.
+			if fuzzyWordMatch(word, variant) {
+				return true
+			}
+			if loose && (wildcardMatch(word, variant) || wildcardMatch(variant, word)) {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+// fuzzyWordMatch accepts a one-letter spelling difference, such as the
+// missing "n" in "lafzo" for "lafzon". It deliberately requires a shared
+// three-letter prefix and a minimum length so it does not turn whole-word
+// matching into substring matching ("berserk" must not match "berserker").
+func fuzzyWordMatch(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ar, br := []rune(a), []rune(b)
+	if len(ar) < 4 || len(br) < 4 {
+		return false
+	}
+	if allDigits(ar) || allDigits(br) {
+		return false // years and episode numbers must match exactly
+	}
+	if len(ar) > len(br)+1 || len(br) > len(ar)+1 {
+		return false
+	}
+
+	prefix := 0
+	for prefix < len(ar) && prefix < len(br) && ar[prefix] == br[prefix] {
+		prefix++
+	}
+	if prefix < 3 {
+		return false
+	}
+	return editDistanceAtMostOne(ar, br)
+}
+
+func allDigits(runes []rune) bool {
+	if len(runes) == 0 {
+		return false
+	}
+	for _, r := range runes {
+		if !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// editDistanceAtMostOne reports whether a and b differ by exactly one
+// insertion, deletion or substitution.
+func editDistanceAtMostOne(a, b []rune) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+
+	i := 0
+	for i < len(a) && a[i] == b[i] {
+		i++
+	}
+	if len(a) == len(b) {
+		if i == len(a) {
+			return false // identical, not a one-letter variant
+		}
+		return slices.Equal(a[i+1:], b[i+1:])
+	}
+	// b has one extra rune at i.
+	return slices.Equal(a[i:], b[i+1:])
 }
 
 // containsPhrase reports whether the title contains the query words next to
@@ -398,6 +552,14 @@ func containsPhrase(title string, tokens []string, loose bool) bool {
 // a much stronger signal and should rank first.
 func exactPhrase(title string, tokens []string, loose bool) bool {
 	words := strings.Fields(title)
+	// Result titles usually append the release year ("Spider-Man 2 2004" or
+	// "Spider-Man 2 (2004)"). It is metadata, not part of the title, so
+	// ignore a trailing release year when deciding if this is an exact match.
+	// Years that are part of a title ("Blade Runner 2049") are far in the
+	// future and stay, keeping sequels from looking like exact matches.
+	for len(words) > len(tokens) && isReleaseYear(words[len(words)-1]) {
+		words = words[:len(words)-1]
+	}
 	if len(words) != len(tokens) {
 		return false
 	}
@@ -407,6 +569,15 @@ func exactPhrase(title string, tokens []string, loose bool) bool {
 		}
 	}
 	return true
+}
+
+func isReleaseYear(word string) bool {
+	digits := strings.TrimFunc(word, func(r rune) bool { return !unicode.IsDigit(r) })
+	if len(digits) != 4 || !allDigits([]rune(digits)) {
+		return false
+	}
+	year := int(digits[0]-'0')*1000 + int(digits[1]-'0')*100 + int(digits[2]-'0')*10 + int(digits[3]-'0')
+	return year >= 1900 && year <= 2035
 }
 
 func genericTitle(title string) bool {
@@ -506,10 +677,11 @@ func candidateURLs(base, query string) []string {
 func candidateURLsWithPaths(base, query string, paths []string) []string {
 	q := url.QueryEscape(query)
 	slug := url.PathEscape(strings.Join(strings.Fields(strings.ToLower(query)), "-"))
+	escaped := url.PathEscape(query)
 
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		out = append(out, base+fmt.Sprintf(path, q, slug))
+		out = append(out, base+fmt.Sprintf(path, q, slug, escaped))
 	}
 	return out
 }

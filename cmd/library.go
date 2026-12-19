@@ -1,13 +1,28 @@
 package cmd
 
 import (
+	"bufio"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
 	"github.com/sakshamcozykun/kamui/internal/library"
 	"github.com/spf13/cobra"
-	"strings"
 )
 
 var libraryCmd = &cobra.Command{Use: "library", Short: "Manage your watchlist and search history"}
+
+func matchWatchlist(entries []library.Entry, query string) []library.Entry {
+	var matches []library.Entry
+	query = strings.TrimSpace(query)
+	for _, e := range entries {
+		if strings.Contains(strings.ToLower(e.Title), strings.ToLower(query)) {
+			matches = append(matches, e)
+		}
+	}
+	return matches
+}
 
 func init() {
 	rootCmd.AddCommand(libraryCmd)
@@ -29,6 +44,7 @@ func init() {
 		}}
 		libraryCmd.AddCommand(listCmd)
 	}
+
 	add := &cobra.Command{Use: "add <title>", Args: cobra.MinimumNArgs(1), Short: "Add a title to your watchlist", RunE: func(cmd *cobra.Command, args []string) error {
 		s, e := library.New()
 		if e != nil {
@@ -36,6 +52,7 @@ func init() {
 		}
 		return s.Add("watchlist", strings.Join(args, " "))
 	}}
+
 	remove := &cobra.Command{Use: "remove <title>", Args: cobra.MinimumNArgs(1), Short: "Remove a title from your watchlist", RunE: func(cmd *cobra.Command, args []string) error {
 		s, e := library.New()
 		if e != nil {
@@ -43,5 +60,51 @@ func init() {
 		}
 		return s.Remove("watchlist", strings.Join(args, " "))
 	}}
-	libraryCmd.AddCommand(add, remove)
+
+	play := &cobra.Command{Use: "play [title]", Short: "Play a title from your watchlist", RunE: func(cmd *cobra.Command, args []string) error {
+		query := strings.TrimSpace(strings.Join(args, " "))
+		s, e := library.New()
+		if e != nil {
+			return e
+		}
+		entries, err := s.List("watchlist")
+		if err != nil {
+			return err
+		}
+
+		if query == "" {
+			if len(entries) == 0 {
+				return fmt.Errorf("watchlist is empty")
+			}
+			for i, e := range entries {
+				fmt.Printf("%d. %s\n", i+1, e.Title)
+			}
+			fmt.Fprint(os.Stderr, "\nEnter the number of your choice: ")
+			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+			if err != nil {
+				return fmt.Errorf("read choice: %w", err)
+			}
+			choice, err := strconv.Atoi(strings.TrimSpace(line))
+			if err != nil || choice < 1 || choice > len(entries) {
+				fmt.Fprintln(os.Stderr, "Invalid choice, showing first result.")
+				return playQuery(entries[0].Title)
+			}
+			return playQuery(entries[choice-1].Title)
+		}
+
+		matches := matchWatchlist(entries, query)
+
+		if len(matches) == 0 {
+			return fmt.Errorf("%q: no such title in watchlist", query)
+		} else if len(matches) == 1 {
+			return playQuery(matches[0].Title)
+		} else {
+			fmt.Printf("%q matches multiple watchlist entries:\n", query)
+			for i, m := range matches {
+				fmt.Printf("%d. %s\n", i+1, m.Title)
+			}
+			return fmt.Errorf("%q is ambiguous; be more specific", query)
+		}
+	}}
+	libraryCmd.AddCommand(add, remove, play)
 }
