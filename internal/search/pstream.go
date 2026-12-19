@@ -102,6 +102,11 @@ func pstreamSearch(ctx context.Context, client *http.Client, base string, tokens
 	return pstreamConfigSearch(ctx, client, base, tokens, query, source, cfg)
 }
 
+// pstreamAPISearch treats a site exposing /api/search?q= as a P-Stream
+// lookalike. That endpoint is served by real P-Stream frontends but also by
+// unrelated Next.js clones that route movie pages differently, so every
+// synthesized link is verified and allowed to fall back to /movie/<id> or
+// /tv/<id> before it is reported.
 func pstreamAPISearch(ctx context.Context, client *http.Client, base string, tokens []string, query string, source fmhy.Source, cfg Config) ([]Result, bool, int, int) {
 	target := base + "/api/search?q=" + url.QueryEscape(query)
 	body, code, err := getBody(ctx, client, target, base, cfg)
@@ -123,9 +128,9 @@ func pstreamAPISearch(ctx context.Context, client *http.Client, base string, tok
 			entries = append(entries, entry)
 		}
 	}
-	out := pstreamResults(entries, source, tokens, cfg, func(entry mediaEntry) string {
-		return pstreamMediaURL(base, entry.MediaType, entry.ID, entry.Title, true)
-	})
+	out := pstreamResults(ctx, client, base, entries, source, tokens, cfg, func(entry mediaEntry) []string {
+		return pstreamAPICandidates(base, entry)
+	}, true)
 	return out, true, code, len(response.Results)
 }
 
@@ -152,9 +157,9 @@ func pstreamConfigSearch(ctx context.Context, client *http.Client, base string, 
 		return nil, true, code, 0
 	}
 	normalRouter := !normalRouterOffRe.MatchString(config)
-	out := pstreamResults(entries, source, tokens, cfg, func(entry mediaEntry) string {
-		return pstreamMediaURL(base, entry.MediaType, entry.ID, entry.Title, normalRouter)
-	})
+	out := pstreamResults(ctx, client, base, entries, source, tokens, cfg, func(entry mediaEntry) []string {
+		return []string{pstreamMediaURL(base, entry.MediaType, entry.ID, entry.Title, normalRouter)}
+	}, false)
 	return out, true, code, len(entries)
 }
 
@@ -186,7 +191,13 @@ func tmdbSearch(ctx context.Context, client *http.Client, key, query string, cfg
 	return nil, lastCode, lastErr
 }
 
-func pstreamResults(entries []mediaEntry, source fmhy.Source, tokens []string, cfg Config, link func(mediaEntry) string) []Result {
+// pstreamResults scores entries and turns matching ones into results.
+// candidates returns the page URLs to try for an entry, most preferred first.
+// When verify is true every candidate is fetched and the first 2xx response
+// wins; an entry whose candidates are all unreachable is dropped instead of
+// being reported as a broken link. Config-driven P-Stream sites already know
+// their exact route, so they pass verify=false.
+func pstreamResults(ctx context.Context, client *http.Client, base string, entries []mediaEntry, source fmhy.Source, tokens []string, cfg Config, candidates func(mediaEntry) []string, verify bool) []Result {
 	out := make([]Result, 0, cfg.PerSite)
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
@@ -197,12 +208,30 @@ func pstreamResults(entries []mediaEntry, source fmhy.Source, tokens []string, c
 		if entry.Year != "" {
 			title += " (" + entry.Year + ")"
 		}
-		href := link(entry)
-		if seen[href] {
+		urls := candidates(entry)
+		if len(urls) == 0 {
 			continue
 		}
+		href := urls[0]
 		score, ok := scoreMatch(title, href, tokens, source.Starred, cfg.Loose)
 		if !ok {
+			continue
+		}
+		if verify {
+			resolved, reachable := firstReachable(ctx, client, base, urls, cfg)
+			if !reachable {
+				continue
+			}
+			href = resolved
+			if href != urls[0] {
+				// Score the URL that is actually reported: the guessed route may
+				// have earned a slug bonus the fallback route does not contain.
+				if fallbackScore, ok := scoreMatch(title, href, tokens, source.Starred, cfg.Loose); ok {
+					score = fallbackScore
+				}
+			}
+		}
+		if seen[href] {
 			continue
 		}
 		seen[href] = true
@@ -215,6 +244,43 @@ func pstreamResults(entries []mediaEntry, source fmhy.Source, tokens []string, c
 		}
 	}
 	return out
+}
+
+// firstReachable returns the first candidate URL that answers with a 2xx
+// response. getBody reports non-2xx statuses as errors, so err == nil is the
+// reachability check.
+func firstReachable(ctx context.Context, client *http.Client, base string, candidates []string, cfg Config) (string, bool) {
+	for _, target := range candidates {
+		if _, _, err := getBody(ctx, client, target, base, cfg); err == nil {
+			return target, true
+		}
+	}
+	return "", false
+}
+
+// pstreamAPICandidates prefers the canonical P-Stream /media/tmdb-... route and
+// falls back to the plain /movie/<id> or /tv/<id> route used by Next.js
+// lookalikes that serve a P-Stream-shaped /api/search payload.
+func pstreamAPICandidates(base string, entry mediaEntry) []string {
+	primary := pstreamMediaURL(base, entry.MediaType, entry.ID, entry.Title, true)
+	direct := pstreamDirectURL(base, entry)
+	if direct == "" || direct == primary {
+		return []string{primary}
+	}
+	return []string{primary, direct}
+}
+
+func pstreamDirectURL(base string, entry mediaEntry) string {
+	var route string
+	switch entry.MediaType {
+	case "movie":
+		route = "movie"
+	case "tv":
+		route = "tv"
+	default:
+		return ""
+	}
+	return base + "/" + route + "/" + strconv.Itoa(entry.ID)
 }
 
 // pstreamMediaURL builds the canonical P-Stream media page. The frontend
