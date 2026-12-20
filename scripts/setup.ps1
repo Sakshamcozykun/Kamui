@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
+# Kamui setup script — upstream: https://github.com/sakshamcozykun/Kamui
+
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     throw 'Go 1.26+ is required. Install it from https://go.dev/dl/ and reopen PowerShell.'
 }

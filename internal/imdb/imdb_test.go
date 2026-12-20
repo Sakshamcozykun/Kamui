@@ -12,7 +12,7 @@ func TestSearchParsesResults(t *testing.T) {
 	sample := map[string]any{
 		"d": []map[string]any{
 			{"id": "tt1979376", "l": "Toy Story 4", "y": 2019, "q": "feature",
-				"i": map[string]string{"imageUrl": "https://example.com/poster.jpg"}},
+				"i": map[string]string{"imageUrl": "https://cdn.sakshamcozykun.dev/poster.jpg"}},
 			{"id": "nm0000158", "l": "Tom Hanks", "q": "name"}, // should be filtered out
 		},
 	}

@@ -97,10 +97,11 @@ func TestParseSkipsNoiseLinks(t *testing.T) {
 
 func TestHost(t *testing.T) {
 	cases := map[string]string{
-		"https://www.example.com/path": "example.com",
-		"http://example.com":           "example.com",
-		"https://EXAMPLE.com":          "example.com",
-		"https://sub.example.co.uk/x":  "sub.example.co.uk",
+		"https://www.example.com/path":           "example.com",
+		"http://example.com":                     "example.com",
+		"https://EXAMPLE.com":                    "example.com",
+		"https://sub.example.co.uk/x":            "sub.example.co.uk",
+		"https://kamui.sakshamcozykun.dev/watch": "kamui.sakshamcozykun.dev",
 	}
 	for in, want := range cases {
 		if got := (Source{URL: in}).Host(); got != want {

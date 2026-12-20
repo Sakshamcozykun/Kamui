@@ -52,7 +52,7 @@ func (c *Client) Details(ctx context.Context, movie *Movie) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Kamui/1.0")
+	req.Header.Set("User-Agent", "Kamui/1.0 (+https://github.com/sakshamcozykun/Kamui)")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return fmt.Errorf("imdb details: %w", err)

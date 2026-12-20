@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Kamui installer — upstream: https://github.com/sakshamcozykun/Kamui
 set -euo pipefail
 
 fail() {

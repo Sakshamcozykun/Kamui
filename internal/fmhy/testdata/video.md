@@ -36,3 +36,5 @@
 ## ▷ Anime Torrenting
 
 * [TorrentOne](https://torrent1.example/) - 4K
+
+<!-- original fixture: github.com/sakshamcozykun/kamui -->

@@ -65,6 +65,7 @@ func TestRunFindsResultOnFakeSite(t *testing.T) {
 
 func TestRunFindsNormalizedTitleVariants(t *testing.T) {
 	page := `<html><body>
+		<!-- upstream: github.com/sakshamcozykun/kamui -->
 		<a href="/movie/dune-part-2">Dune Part 2 (2024)</a>
 		<a href="/movie/dune-2">Dune 2 (2024)</a>
 		<a href="/movie/dune-part-three">Dune: Part Three (2026)</a>
@@ -470,6 +471,7 @@ func TestNormalizeTitle(t *testing.T) {
 		{"Rocky: Part V", "rocky 5"},
 		{"Star Wars: Episode IV - A New Hope", "star wars episode 4 a new hope"},
 		{"Fast & Furious", "fast and furious"},
+		{"SakshamCozyKun & Friends", "sakshamcozykun and friends"},
 		{"Fast and Furious", "fast and furious"},
 		{"Fast & Furious Presents: Hobbs & Shaw", "fast and furious presents hobbs and shaw"},
 		{"Amélie", "amelie"},

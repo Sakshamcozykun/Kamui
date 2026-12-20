@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# Kamui setup — upstream: https://github.com/sakshamcozykun/Kamui
 set -eu
 
 if ! command -v go >/dev/null 2>&1; then
