@@ -63,6 +63,116 @@ func TestRunFindsResultOnFakeSite(t *testing.T) {
 	}
 }
 
+func TestRunFindsNormalizedTitleVariants(t *testing.T) {
+	page := `<html><body>
+		<a href="/movie/dune-part-2">Dune Part 2 (2024)</a>
+		<a href="/movie/dune-2">Dune 2 (2024)</a>
+		<a href="/movie/dune-part-three">Dune: Part Three (2026)</a>
+	</body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "FakeSite", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+	cfg.NoDedupe = true
+
+	results, _ := Run(context.Background(), sources, "Dune: Part Two", cfg)
+	want := map[string]bool{
+		"Dune Part 2 (2024)": true,
+		"Dune 2 (2024)":      true,
+	}
+	if len(results) != len(want) {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+	for _, r := range results {
+		if !want[r.Title] {
+			t.Errorf("unexpected result title %q", r.Title)
+		}
+	}
+}
+
+func TestRunRejectsRatingDigitsAsSequelMatch(t *testing.T) {
+	page := `<html><body>
+		<a href="/movie/dune-part-three-1">Dune: Part Three (2026) 2/5</a>
+		<a href="/movie/dune-part-three-2">Dune: Part Three (2026) 2/5</a>
+		<a href="/movie/dune-part-three-3">Dune: Part Three (2026) 2/5</a>
+		<a href="/movie/dune-part-two">Dune: Part Two (2024)</a>
+	</body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "FakeSite", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+	cfg.NoDedupe = true
+
+	results, _ := Run(context.Background(), sources, "Dune: Part Two", cfg)
+	if len(results) != 1 || results[0].Title != "Dune: Part Two (2024)" {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+}
+
+func TestRunKeepsJoinedCompoundQueryWords(t *testing.T) {
+	page := `<html><body>
+		<a href="/movie/spiderman-2">Spiderman 2 (2004)</a>
+		<a href="/movie/spider-man-2">Spider-Man 2 (2004)</a>
+		<a href="/movie/dune">Dune (2021)</a>
+	</body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "FakeSite", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+	cfg.NoDedupe = true
+
+	results, _ := Run(context.Background(), sources, "Spider-Man 2", cfg)
+	want := map[string]bool{
+		"Spiderman 2 (2004)":  true,
+		"Spider-Man 2 (2004)": true,
+	}
+	if len(results) != len(want) {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+	for _, r := range results {
+		if !want[r.Title] {
+			t.Errorf("unexpected result title %q", r.Title)
+		}
+	}
+}
+
+func TestRunRejectsCompoundRatingDigit(t *testing.T) {
+	page := `<html><body>
+		<a href="/movie/spider-man-3">Spider-Man 3 2/5</a>
+		<a href="/movie/spider-man-2">Spider-Man 2 (2004)</a>
+	</body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "FakeSite", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+	cfg.NoDedupe = true
+
+	results, _ := Run(context.Background(), sources, "Spider-Man-2", cfg)
+	if len(results) != 1 || results[0].Title != "Spider-Man 2 (2004)" {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+}
+
 func TestRunReadsEmbeddedJSON(t *testing.T) {
 	page := `<html><head>
 		<script id="__NEXT_DATA__" type="application/json">
@@ -149,6 +259,33 @@ func TestRunUsesPStreamAPI(t *testing.T) {
 	}
 }
 
+func TestRunPStreamMatchesOriginalTitleSpelling(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/search" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"results":[{"id":693134,"mediaType":"movie","title":"Dune: Part Two","releaseDate":"2024-02-27"}]}`)
+			return
+		}
+		fmt.Fprint(w, `<html><body><div id="root"></div></body></html>`)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "PStreamAPI", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+
+	results, attempts := Run(context.Background(), sources, "Dune: Part Two", cfg)
+	if len(results) != 1 {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+	if results[0].Title != "Dune: Part Two (2024)" {
+		t.Errorf("title = %q", results[0].Title)
+	}
+	if len(attempts) != 1 || attempts[0].Via != "pstream" {
+		t.Errorf("attempt = %+v", attempts)
+	}
+}
+
 func TestRunUsesPStreamConfigKey(t *testing.T) {
 	tmdb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/3/search/multi" {
@@ -204,6 +341,19 @@ func TestScoreMatchRejectsUnrelated(t *testing.T) {
 	score, ok := scoreMatch("Toy Story 4", "/movie/toy-story-4", tokens, true, false)
 	if !ok || score < 1.5 {
 		t.Errorf("score = %.2f, ok = %v", score, ok)
+	}
+}
+
+func TestScoreMatchIgnoresRatingDigitsForStrictMatches(t *testing.T) {
+	tokens := []string{"dune", "2"}
+	if _, ok := scoreMatch("Dune: Part Three (2026) 2/5", "/movie/dune-part-three", tokens, false, false); ok {
+		t.Error("rating digit should not match a sequel number")
+	}
+	if _, ok := scoreMatch("Dune: Part Two (2024)", "/movie/dune-part-two", tokens, false, false); !ok {
+		t.Error("original title spelling should match normalized tokens")
+	}
+	if _, ok := scoreMatch("Dune 2 (2024)", "/movie/dune-2", tokens, false, false); !ok {
+		t.Error("numeric sequel title should match")
 	}
 }
 
@@ -305,5 +455,112 @@ func TestCleanTextStripsTagsWithGtInAttributes(t *testing.T) {
 	got := cleanText(`<span class="[&>svg]:size-3 group/badge">9.1 PG-13</span> Frieren`)
 	if got != "9.1 PG-13 Frieren" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestNormalizeTitle(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"Dune: Part Two", "dune 2"},
+		{"Dune Part 2", "dune 2"},
+		{"Dune 2", "dune 2"},
+		{"Dune: Part Three", "dune 3"},
+		{"The Godfather Part II", "the godfather 2"},
+		{"Rocky II", "rocky 2"},
+		{"Rocky IV", "rocky 4"},
+		{"Rocky: Part V", "rocky 5"},
+		{"Star Wars: Episode IV - A New Hope", "star wars episode 4 a new hope"},
+		{"Fast & Furious", "fast and furious"},
+		{"Fast and Furious", "fast and furious"},
+		{"Fast & Furious Presents: Hobbs & Shaw", "fast and furious presents hobbs and shaw"},
+		{"Amélie", "amelie"},
+		{"Léon: The Professional", "leon the professional"},
+		{"Café Society", "cafe society"},
+		{"Æon Flux", "aeon flux"},
+		{"The Batman", "the batman"},
+		{"Spider-Man: No Way Home", "spider man no way home"},
+		{"Mission: Impossible – Dead Reckoning Part One", "mission impossible dead reckoning 1"},
+		{"The Lord of the Rings: The Two Towers", "the lord of the rings the two towers"},
+		{"Pirates of the Caribbean: At World's End", "pirates of the caribbean at world s end"},
+		{"Schindler's List", "schindler s list"},
+		{"WALL·E", "wall e"},
+		{"2001: A Space Odyssey", "2001 a space odyssey"},
+		{"Kill Bill: Vol. 1", "kill bill vol 1"},
+		{"Se7en", "se7en"},
+		{"Toy Story 3", "toy story 3"},
+		{"  Dune   Part   Two  ", "dune 2"},
+		{"Mix Civil Vivid", "mix civil vivid"},
+		{"Dune 7.8 (2021)", "dune 2021"},
+		{"Dune 7.8 • 2021 • Movie", "dune 2021 movie"},
+		{"Toy Story 3 — 4/5", "toy story 3"},
+		{"Toy Story 4 (2019) 4/5", "toy story 4 2019"},
+		{"Movie 85% (2020)", "movie 2020"},
+		{"9/11 (2002)", "9 11 2002"},
+		{"Dune: Part Three (2026) 2/5", "dune 3 2026"},
+		{"2.0", "2 0"},
+		{"2.0 (2018) 7.8", "2 0 2018"},
+		{"4/5", "4 5"},
+	}
+	for _, tc := range tests {
+		if got := NormalizeTitle(tc.in); got != tc.want {
+			t.Errorf("NormalizeTitle(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTitleMatches(t *testing.T) {
+	tests := []struct {
+		query, title string
+		loose        bool
+		wantMatch    bool
+		wantStrong   bool
+	}{
+		{"Dune: Part Two", "Dune Part 2 (2024)", false, true, true},
+		{"Dune: Part Two", "Dune 2 (2024)", false, true, true},
+		{"Dune: Part Two", "Dune: Part Two (2024)", false, true, true},
+		{"Dune: Part Two", "Dune: Part Two 2024 1080p", false, true, true},
+		{"Dune: Part Two", "Dune (2021)", false, false, false},
+		{"Dune: Part Two", "Dune: Part Three (2026)", false, false, false},
+		{"Dune: Part Two", "Dune: Part Three (2026)", true, false, false},
+		{"Dune: Part Two", "Dune (2021)", true, false, false},
+		{"Dune", "Dune (2021)", false, true, true},
+		{"Dune", "Dune 7.8 • 2021 • Movie", false, true, true},
+		{"The Batman", "Batman (2022)", false, true, true},
+		{"Batman", "The Batman (2022)", false, true, true},
+		{"The Dark Knight", "Dark Knight (2008)", false, true, true},
+		{"Amélie", "Amelie (2001)", false, true, true},
+		{"Café Society", "Cafe Society (2016)", false, true, true},
+		{"Fast & Furious", "Fast and Furious (2009)", false, true, true},
+		{"Fast & Furious", "Fast Furious (2009)", false, false, false},
+		{"Fast & Furious", "Fast Furious (2009)", true, true, false},
+		{"Rocky II", "Rocky 2 (1979)", false, true, true},
+		{"Star Wars: Episode IV - A New Hope", "Star Wars Episode 4 A New Hope (1977)", false, true, true},
+		{"The Lord of the Rings: The Two Towers", "Lord of the Rings Two Towers (2002)", false, true, true},
+		{"Mission: Impossible – Dead Reckoning Part One", "Mission Impossible Dead Reckoning 1 (2023)", false, true, true},
+		{"Spider-Man: No Way Home", "Spider Man No Way Home (2021)", false, true, true},
+		{"Spider-Man 2", "Spiderman 2 (2004)", false, true, true},
+		{"Spider-Man 2", "Spider Man 2 (2004)", false, true, true},
+		{"Spider-Man 2", "Iron Man 2 (2010)", false, false, false},
+		{"Spider-Man 2", "Iron Man 2 (2010)", true, false, false},
+		{"2.0", "2", false, false, false},
+		{"2.0", "2", true, false, false},
+		{"Dune 7.8", "Dune (2021)", false, true, true},
+		{"WALL·E", "Wall-E (2008)", false, true, true},
+		{"Harry Potter and the Sorcerer's Stone", "Harry Potter & the Sorcerer's Stone (2001)", false, true, true},
+		{"Dune: Part Two", "Dune", true, false, false},
+		{"Toy Story 4", "Toy Story 3", true, false, false},
+		{"Toy Story 4", "Toy Story 3 (2019)", true, false, false},
+		{"Toy Story 4", "Toy Story 3 — 4/5", false, false, false},
+		{"Toy Story 4", "Toy Story 3 — 4/5", true, false, false},
+		{"Toy Story 4", "Toy Story 4 (2019) 4/5", false, true, true},
+		{"A", "A (1998)", false, true, true},
+		{"2.0", "2.0", false, true, true},
+		{"2.0", "2.0 (2018) 7.8", false, true, true},
+	}
+	for _, tc := range tests {
+		match, strong := TitleMatches(tc.query, tc.title, tc.loose)
+		if match != tc.wantMatch || strong != tc.wantStrong {
+			t.Errorf("TitleMatches(%q, %q, loose=%v) = (%v, %v), want (%v, %v)",
+				tc.query, tc.title, tc.loose, match, strong, tc.wantMatch, tc.wantStrong)
+		}
 	}
 }
