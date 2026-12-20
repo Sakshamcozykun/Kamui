@@ -133,6 +133,34 @@ func TestFilterByMovie(t *testing.T) {
 			want:         []string{"Fast Furious (2009)"},
 			wantTolerant: true,
 		},
+		{
+			name:  "rating fractions are not sequel numbers",
+			movie: imdb.Movie{Title: "Dune", Year: 2021},
+			input: []string{
+				"Dune 7.8 (2021)",
+				"Dune 8.5 (2021)",
+				"Dune 2 (2024)",
+			},
+			want: []string{"Dune 7.8 (2021)", "Dune 8.5 (2021)"},
+		},
+		{
+			name:  "sequel numbers must match even in tolerant pass",
+			movie: imdb.Movie{Title: "Toy Story 4", Year: 2019},
+			input: []string{
+				"Toy Story 4 (2019)",
+				"Toy Story 4 (2019) 4/5",
+				"Toy Story 3 (2019)",
+				"Toy Story 3 — 4/5",
+				"Toy Story 3 — 4/5 (2019)",
+			},
+			want: []string{"Toy Story 4 (2019)", "Toy Story 4 (2019) 4/5"},
+		},
+		{
+			name:  "article-only title keeps its year",
+			movie: imdb.Movie{Title: "A", Year: 1998},
+			input: []string{"A (1998)", "A (2000)"},
+			want:  []string{"A (1998)"},
+		},
 	}
 
 	for _, tc := range tests {

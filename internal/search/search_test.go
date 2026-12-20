@@ -63,6 +63,38 @@ func TestRunFindsResultOnFakeSite(t *testing.T) {
 	}
 }
 
+func TestRunFindsNormalizedTitleVariants(t *testing.T) {
+	page := `<html><body>
+		<a href="/movie/dune-part-2">Dune Part 2 (2024)</a>
+		<a href="/movie/dune-2">Dune 2 (2024)</a>
+		<a href="/movie/dune-part-three">Dune: Part Three (2026)</a>
+	</body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, page)
+	}))
+	defer server.Close()
+
+	sources := []fmhy.Source{{Name: "FakeSite", URL: server.URL + "/"}}
+	cfg := DefaultConfig()
+	cfg.Workers = 1
+	cfg.NoDedupe = true
+
+	results, _ := Run(context.Background(), sources, "Dune: Part Two", cfg)
+	want := map[string]bool{
+		"Dune Part 2 (2024)": true,
+		"Dune 2 (2024)":      true,
+	}
+	if len(results) != len(want) {
+		t.Fatalf("got %d results: %+v", len(results), results)
+	}
+	for _, r := range results {
+		if !want[r.Title] {
+			t.Errorf("unexpected result title %q", r.Title)
+		}
+	}
+}
+
 func TestRunReadsEmbeddedJSON(t *testing.T) {
 	page := `<html><head>
 		<script id="__NEXT_DATA__" type="application/json">
@@ -339,6 +371,12 @@ func TestNormalizeTitle(t *testing.T) {
 		{"Toy Story 3", "toy story 3"},
 		{"  Dune   Part   Two  ", "dune 2"},
 		{"Mix Civil Vivid", "mix civil vivid"},
+		{"Dune 7.8 (2021)", "dune 2021"},
+		{"Dune 7.8 • 2021 • Movie", "dune 2021 movie"},
+		{"Toy Story 3 — 4/5", "toy story 3"},
+		{"Toy Story 4 (2019) 4/5", "toy story 4 2019"},
+		{"Movie 85% (2020)", "movie 2020"},
+		{"9/11 (2002)", "9 11 2002"},
 	}
 	for _, tc := range tests {
 		if got := NormalizeTitle(tc.in); got != tc.want {
@@ -380,6 +418,12 @@ func TestTitleMatches(t *testing.T) {
 		{"WALL·E", "Wall-E (2008)", false, true, true},
 		{"Harry Potter and the Sorcerer's Stone", "Harry Potter & the Sorcerer's Stone (2001)", false, true, true},
 		{"Dune: Part Two", "Dune", true, false, false},
+		{"Toy Story 4", "Toy Story 3", true, false, false},
+		{"Toy Story 4", "Toy Story 3 (2019)", true, false, false},
+		{"Toy Story 4", "Toy Story 3 — 4/5", false, false, false},
+		{"Toy Story 4", "Toy Story 3 — 4/5", true, false, false},
+		{"Toy Story 4", "Toy Story 4 (2019) 4/5", false, true, true},
+		{"A", "A (1998)", false, true, true},
 	}
 	for _, tc := range tests {
 		match, strong := TitleMatches(tc.query, tc.title, tc.loose)

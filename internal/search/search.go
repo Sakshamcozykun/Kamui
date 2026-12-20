@@ -116,6 +116,13 @@ var (
 	// into result titles.
 	tagRe   = regexp.MustCompile(`(?s)<(?:[^>"']|"[^"]*"|'[^']*')+>`)
 	spaceRe = regexp.MustCompile(`\s+`)
+
+	// Site ratings are metadata, not title text. Removing them keeps rating
+	// digits such as "4/5" or "7.8" from looking like sequel numbers. The
+	// fraction form stays at 10 or below so a title like "9/11" is kept.
+	ratingFractionRe = regexp.MustCompile(`\b(?:10|[0-9])(?:[.,][0-9]{1,2})?\s*/\s*(?:10|[0-9])\b`)
+	ratingDecimalRe  = regexp.MustCompile(`\b(?:10|[0-9])\.[0-9]{1,2}\b`)
+	ratingPercentRe  = regexp.MustCompile(`\b[0-9]{1,3}\s*%`)
 )
 
 // searchPaths are the common query shapes used by small streaming sites. The
@@ -148,7 +155,13 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 		cfg.PerSite = DefaultConfig().PerSite
 	}
 
+	// For strict title searches, match normalized tokens so discovery keeps
+	// variants like "Dune 2" for "Dune: Part Two". Loose (book/PDF) searches
+	// keep the raw words so censored tokens such as "f*ck" still match.
 	tokens := strings.Fields(strings.ToLower(query))
+	if !cfg.Loose {
+		tokens = titleTokens(query)
+	}
 	results := make([]Result, 0, len(sources)*cfg.PerSite)
 	attempts := make([]Attempt, len(sources))
 
@@ -635,8 +648,12 @@ func isSequenceWord(word string) bool {
 // lowercase, without diacritics, "&" spelled as "and", roman numerals and
 // number words after "part" converted to digits, punctuation removed, "part N"
 // narrowed to "N" ("Dune: Part Two" and "Dune 2" both become "dune 2"), and
-// whitespace collapsed.
+// whitespace collapsed. Site ratings ("7.8", "4/5", "85%") are removed so their
+// digits do not look like sequel numbers.
 func NormalizeTitle(s string) string {
+	s = ratingFractionRe.ReplaceAllString(s, " ")
+	s = ratingDecimalRe.ReplaceAllString(s, " ")
+	s = ratingPercentRe.ReplaceAllString(s, " ")
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
 		if unicode.Is(unicode.Mn, r) {
@@ -700,12 +717,17 @@ func titleTokens(s string) []string {
 		}
 		out = append(out, field)
 	}
+	if len(out) == 0 {
+		// A title that is only an article ("A") must keep its token.
+		return fields
+	}
 	return out
 }
 
 // TitleMatches reports whether title matches query after NormalizeTitle.
-// Articles ("the", "a", "an") are ignored. Tokens are compared with the same
-// matcher used for site search. strong is true when every query token matched.
+// Articles ("the", "a", "an") are ignored unless the whole title is an article.
+// Tokens are compared with the same matcher used for site search. strong is true
+// when every query token matched. Numeric tokens must always match exactly.
 // In loose mode the wider matcher (wildcards, bigger spelling drift) is used
 // and at least two thirds of the query tokens must match.
 func TitleMatches(query, title string, loose bool) (matched, strong bool) {
@@ -713,7 +735,7 @@ func TitleMatches(query, title string, loose bool) (matched, strong bool) {
 	if len(q) == 0 {
 		return false, false
 	}
-	t := titleTokens(title)
+	t := strings.Fields(NormalizeTitle(title))
 	if len(t) == 0 {
 		return false, false
 	}
@@ -723,7 +745,13 @@ func TitleMatches(query, title string, loose bool) (matched, strong bool) {
 	}
 	hits := 0
 	for _, tok := range q {
-		if matchesToken(words, tok, loose) {
+		ok := matchesToken(words, tok, loose)
+		if !ok && allDigits([]rune(tok)) {
+			// Sequel numbers and title years must match exactly. Loose
+			// matching may drop a word, but never a number.
+			return false, false
+		}
+		if ok {
 			hits++
 		}
 	}
@@ -749,12 +777,16 @@ func scoreMatch(title, href string, tokens []string, starred bool, loose bool) (
 		return 0, false
 	}
 	lowerTitle := strings.ToLower(title)
+	normalizedTitle := NormalizeTitle(title)
 	lowerHref := strings.ToLower(href)
 
 	// The visible text must actually match. A URL full of the right words is
 	// not enough: search pages often put those words in tracking links with
 	// useless text like "Most relevant" or "Click here".
 	words := wordVariants(lowerTitle)
+	for word := range wordVariants(normalizedTitle) {
+		words[word] = true
+	}
 	titleHits := 0
 	for _, token := range tokens {
 		if matchesToken(words, token, loose) {
@@ -762,7 +794,7 @@ func scoreMatch(title, href string, tokens []string, starred bool, loose bool) (
 		}
 	}
 	ratio := float64(titleHits) / float64(len(tokens))
-	phrase := containsPhrase(lowerTitle, tokens, loose)
+	phrase := containsPhrase(lowerTitle, tokens, loose) || containsPhrase(normalizedTitle, tokens, loose)
 
 	if loose {
 		// Long titles need a phrase match: hitting all the words of
@@ -786,7 +818,7 @@ func scoreMatch(title, href string, tokens []string, starred bool, loose bool) (
 	if phrase {
 		score += 0.5
 	}
-	if exactPhrase(lowerTitle, tokens, loose) {
+	if exactPhrase(lowerTitle, tokens, loose) || exactPhrase(normalizedTitle, tokens, loose) {
 		score += 1
 	}
 	if strings.Contains(lowerHref, strings.Join(tokens, "-")) {
