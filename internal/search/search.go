@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -578,6 +579,160 @@ func isReleaseYear(word string) bool {
 	}
 	year := int(digits[0]-'0')*1000 + int(digits[1]-'0')*100 + int(digits[2]-'0')*10 + int(digits[3]-'0')
 	return year >= 1900 && year <= 2035
+}
+
+// diacriticReplacements maps lowercase Latin letters with diacritics to their
+// plain ASCII form. Combining marks (unicode.Mn) are dropped separately, so
+// decomposed input such as "e\u0301" is handled too.
+var diacriticReplacements = map[rune]string{
+	'à': "a", 'á': "a", 'â': "a", 'ã': "a", 'ä': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a",
+	'ç': "c", 'ć': "c", 'ĉ': "c", 'ċ': "c", 'č': "c",
+	'ď': "d", 'đ': "d", 'ð': "d",
+	'è': "e", 'é': "e", 'ê': "e", 'ë': "e", 'ē': "e", 'ĕ': "e", 'ė': "e", 'ę': "e", 'ě': "e",
+	'ğ': "g", 'ĝ': "g", 'ġ': "g", 'ģ': "g",
+	'ĥ': "h", 'ħ': "h",
+	'ì': "i", 'í': "i", 'î': "i", 'ï': "i", 'ĩ': "i", 'ī': "i", 'ĭ': "i", 'į': "i", 'ı': "i",
+	'ĵ': "j", 'ķ': "k",
+	'ĺ': "l", 'ļ': "l", 'ľ': "l", 'ł': "l",
+	'ñ': "n", 'ń': "n", 'ņ': "n", 'ň': "n",
+	'ò': "o", 'ó': "o", 'ô': "o", 'õ': "o", 'ö': "o", 'ø': "o", 'ō': "o", 'ŏ': "o", 'ő': "o",
+	'ŕ': "r", 'ŗ': "r", 'ř': "r",
+	'ś': "s", 'ŝ': "s", 'ş': "s", 'š': "s",
+	'ţ': "t", 'ť': "t", 'ŧ': "t",
+	'ù': "u", 'ú': "u", 'û': "u", 'ü': "u", 'ũ': "u", 'ū': "u", 'ŭ': "u", 'ů': "u", 'ű': "u", 'ų': "u",
+	'ŵ': "w",
+	'ý': "y", 'ÿ': "y", 'ŷ': "y",
+	'ź': "z", 'ż': "z", 'ž': "z",
+	'æ': "ae", 'œ': "oe", 'ß': "ss", 'þ': "th",
+}
+
+// romanNumerals covers the canonical forms up to 39, which is as high as film
+// and game sequels go. Only real roman spellings are listed, so ordinary words
+// built from i/v/x/l/c/d/m ("mix", "civil") are left alone.
+var romanNumerals = map[string]int{
+	"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9,
+	"x": 10, "xi": 11, "xii": 12, "xiii": 13, "xiv": 14, "xv": 15, "xvi": 16, "xvii": 17,
+	"xviii": 18, "xix": 19, "xx": 20, "xxi": 21, "xxii": 22, "xxiii": 23, "xxiv": 24,
+	"xxv": 25, "xxvi": 26, "xxvii": 27, "xxviii": 28, "xxix": 29, "xxx": 30, "xxxi": 31,
+	"xxxii": 32, "xxxiii": 33, "xxxiv": 34, "xxxv": 35, "xxxvi": 36, "xxxvii": 37,
+	"xxxviii": 38, "xxxix": 39,
+}
+
+var numberWords = map[string]int{
+	"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+	"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+
+func isSequenceWord(word string) bool {
+	switch word {
+	case "part", "episode", "chapter", "volume", "vol", "book":
+		return true
+	}
+	return false
+}
+
+// NormalizeTitle returns the canonical form used for tolerant title matching:
+// lowercase, without diacritics, "&" spelled as "and", roman numerals and
+// number words after "part" converted to digits, punctuation removed, "part N"
+// narrowed to "N" ("Dune: Part Two" and "Dune 2" both become "dune 2"), and
+// whitespace collapsed.
+func NormalizeTitle(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.Is(unicode.Mn, r) {
+			continue // combining diacritic
+		}
+		if rep, ok := diacriticReplacements[r]; ok {
+			b.WriteString(rep)
+			continue
+		}
+		switch {
+		case r == '&':
+			b.WriteString(" and ")
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		default:
+			b.WriteByte(' ')
+		}
+	}
+
+	raw := strings.Fields(b.String())
+	tokens := make([]string, len(raw))
+	for i, tok := range raw {
+		tokens[i] = tok
+		prev := ""
+		if i > 0 {
+			prev = raw[i-1]
+		}
+		if n, ok := romanNumerals[tok]; ok && (len(tok) >= 2 || isSequenceWord(prev)) {
+			tokens[i] = strconv.Itoa(n)
+			continue
+		}
+		if isSequenceWord(prev) {
+			if n, ok := numberWords[tok]; ok {
+				tokens[i] = strconv.Itoa(n)
+			}
+		}
+	}
+
+	// "Part 2" and "2" mean the same thing in a title, so drop "part" when a
+	// number follows it. This makes "Dune: Part Two" match "Dune 2".
+	out := make([]string, 0, len(tokens))
+	for i, tok := range tokens {
+		if tok == "part" && i+1 < len(tokens) {
+			if _, err := strconv.Atoi(tokens[i+1]); err == nil {
+				continue
+			}
+		}
+		out = append(out, tok)
+	}
+	return strings.Join(out, " ")
+}
+
+// titleTokens returns the normalized words of a title without articles.
+func titleTokens(s string) []string {
+	fields := strings.Fields(NormalizeTitle(s))
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		switch field {
+		case "the", "a", "an":
+			continue
+		}
+		out = append(out, field)
+	}
+	return out
+}
+
+// TitleMatches reports whether title matches query after NormalizeTitle.
+// Articles ("the", "a", "an") are ignored. Tokens are compared with the same
+// matcher used for site search. strong is true when every query token matched.
+// In loose mode the wider matcher (wildcards, bigger spelling drift) is used
+// and at least two thirds of the query tokens must match.
+func TitleMatches(query, title string, loose bool) (matched, strong bool) {
+	q := titleTokens(query)
+	if len(q) == 0 {
+		return false, false
+	}
+	t := titleTokens(title)
+	if len(t) == 0 {
+		return false, false
+	}
+	words := make(map[string]bool, len(t))
+	for _, tok := range t {
+		words[tok] = true
+	}
+	hits := 0
+	for _, tok := range q {
+		if matchesToken(words, tok, loose) {
+			hits++
+		}
+	}
+	strong = hits == len(q)
+	if !loose {
+		return strong, strong
+	}
+	need := (len(q)*2 + 2) / 3
+	return hits >= need, strong
 }
 
 func genericTitle(title string) bool {

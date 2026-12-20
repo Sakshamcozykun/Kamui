@@ -232,36 +232,56 @@ var sequelRe = regexp.MustCompile(`(?i)\b(part\s*[234]|part\s*(two|three|four|fi
 // filterByMovie filters search results to match a specific movie (title + year).
 // It excludes sequels when the target is not itself a sequel, and filters by
 // the selected year so "Dune (2021)" returns Dune Part 1, not Part 2/3.
-func filterByMovie(results []search.Result, movie imdb.Movie) []search.Result {
+//
+// A strict pass runs first, using normalized title tokens and the exact year.
+// If it finds nothing, a tolerant pass allows the loose token matcher and a
+// year within one year when the title match is strong. The second return value
+// reports whether the tolerant pass produced the results.
+func filterByMovie(results []search.Result, movie imdb.Movie) ([]search.Result, bool) {
+	if out := filterMoviePass(results, movie, false); len(out) > 0 {
+		return out, false
+	}
+	if out := filterMoviePass(results, movie, true); len(out) > 0 {
+		return out, true
+	}
+	return []search.Result{}, false
+}
+
+func filterMoviePass(results []search.Result, movie imdb.Movie, tolerant bool) []search.Result {
 	out := make([]search.Result, 0, len(results))
-	yearStr := strconv.Itoa(movie.Year)
-	movieTitleLower := strings.ToLower(movie.Title)
-	targetIsSequel := sequelRe.MatchString(movie.Title)
+	targetIsSequel := isSequelTitle(movie.Title)
 
 	for _, r := range results {
-		t := strings.ToLower(r.Title)
-
 		// Skip non-media domains (GitHub, Wikipedia, etc.).
 		if u, err := url.Parse(r.URL); err == nil && isNonMediaHost(u.Hostname()) {
 			continue
 		}
 
 		// Skip sequels when the target is the original film.
-		if !targetIsSequel && sequelRe.MatchString(t) {
+		if !targetIsSequel && (isSequelTitle(r.Title) || hasSequelAfterTitle(movie.Title, r.Title)) {
 			continue
 		}
 
-		// If the result title contains a year, it must match the selected movie.
-		if found := yearRe.FindString(r.Title); found != "" && found != yearStr {
+		// Compare normalized title tokens instead of raw substrings, so
+		// punctuation, diacritics, articles and "Part Two"/"2" variants do not
+		// block a match.
+		matched, strong := search.TitleMatches(movie.Title, r.Title, tolerant)
+		if !matched {
 			continue
 		}
 
-		// Ensure the title contains the movie name (base words).
-		if !strings.Contains(t, movieTitleLower) {
-			// Allow partial match on first significant word (e.g. "dune" matches
-			// "Dune 7.8 • 2021 • Movie")
-			words := strings.Fields(movieTitleLower)
-			if len(words) > 0 && !strings.Contains(t, words[0]) {
+		// Years must match exactly in the strict pass. The tolerant pass also
+		// accepts year-1 .. year+1, but only for a strong title match.
+		if found := yearRe.FindString(r.Title); found != "" {
+			year, err := strconv.Atoi(found)
+			if err != nil {
+				continue
+			}
+			if tolerant {
+				if year != movie.Year && (absInt(year-movie.Year) > 1 || !strong) {
+					continue
+				}
+			} else if year != movie.Year {
 				continue
 			}
 		}
@@ -269,6 +289,79 @@ func filterByMovie(results []search.Result, movie imdb.Movie) []search.Result {
 		out = append(out, r)
 	}
 	return out
+}
+
+func absInt(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// isSequelTitle reports whether title looks like a sequel. It keeps the
+// existing sequel markers and also spots a trailing sequel number such as
+// "Dune 2 (2024)" after normalization.
+func isSequelTitle(title string) bool {
+	if sequelRe.MatchString(title) {
+		return true
+	}
+	tokens := strings.Fields(search.NormalizeTitle(title))
+	for len(tokens) > 0 && isReleaseYearToken(tokens[len(tokens)-1]) {
+		tokens = tokens[:len(tokens)-1]
+	}
+	if len(tokens) < 2 {
+		return false
+	}
+	last := tokens[len(tokens)-1]
+	return len(last) == 1 && last[0] >= '2' && last[0] <= '9'
+}
+
+// hasSequelAfterTitle reports whether the normalized candidate continues the
+// normalized target title with a sequel number, as in "Dune 2". A pair of
+// single digits such as "7 8" from "Dune 7.8" is a rating, not a sequel.
+func hasSequelAfterTitle(targetTitle, candidateTitle string) bool {
+	target := contentTokens(targetTitle)
+	candidate := contentTokens(candidateTitle)
+	if len(target) == 0 || len(candidate) <= len(target) {
+		return false
+	}
+	for i := range target {
+		if candidate[i] != target[i] {
+			return false
+		}
+	}
+	next := candidate[len(target)]
+	if len(next) != 1 || next[0] < '2' || next[0] > '9' {
+		return false
+	}
+	if len(candidate) > len(target)+1 {
+		after := candidate[len(target)+1]
+		if len(after) == 1 && after[0] >= '0' && after[0] <= '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func contentTokens(s string) []string {
+	fields := strings.Fields(search.NormalizeTitle(s))
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		switch field {
+		case "the", "a", "an":
+			continue
+		}
+		out = append(out, field)
+	}
+	return out
+}
+
+func isReleaseYearToken(tok string) bool {
+	if len(tok) != 4 {
+		return false
+	}
+	year, err := strconv.Atoi(tok)
+	return err == nil && year >= 1900 && year <= 2035
 }
 
 func selectQuery(title string) error {
@@ -348,8 +441,11 @@ func selectQuery(title string) error {
 	// by host. This order matters: a site may have both Dune 1 and Dune 2 pages,
 	// and we want the Dune 1 page, not just the highest-scored one.
 	if selectedMovie != nil {
-		filtered := filterByMovie(results, *selectedMovie)
+		filtered, tolerant := filterByMovie(results, *selectedMovie)
 		if len(filtered) > 0 {
+			if tolerant {
+				fmt.Fprintf(os.Stderr, "No exact title and year match for %s (%d); using tolerant title/year matches.\n", selectedMovie.Title, selectedMovie.Year)
+			}
 			fmt.Fprintf(os.Stderr, "Filtered to %d results matching %s (%d)...\n", len(filtered), selectedMovie.Title, selectedMovie.Year)
 			results = search.DedupeByHost(filtered)
 		} else {

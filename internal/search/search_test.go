@@ -307,3 +307,85 @@ func TestCleanTextStripsTagsWithGtInAttributes(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestNormalizeTitle(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"Dune: Part Two", "dune 2"},
+		{"Dune Part 2", "dune 2"},
+		{"Dune 2", "dune 2"},
+		{"Dune: Part Three", "dune 3"},
+		{"The Godfather Part II", "the godfather 2"},
+		{"Rocky II", "rocky 2"},
+		{"Rocky IV", "rocky 4"},
+		{"Rocky: Part V", "rocky 5"},
+		{"Star Wars: Episode IV - A New Hope", "star wars episode 4 a new hope"},
+		{"Fast & Furious", "fast and furious"},
+		{"Fast and Furious", "fast and furious"},
+		{"Fast & Furious Presents: Hobbs & Shaw", "fast and furious presents hobbs and shaw"},
+		{"Amélie", "amelie"},
+		{"Léon: The Professional", "leon the professional"},
+		{"Café Society", "cafe society"},
+		{"Æon Flux", "aeon flux"},
+		{"The Batman", "the batman"},
+		{"Spider-Man: No Way Home", "spider man no way home"},
+		{"Mission: Impossible – Dead Reckoning Part One", "mission impossible dead reckoning 1"},
+		{"The Lord of the Rings: The Two Towers", "the lord of the rings the two towers"},
+		{"Pirates of the Caribbean: At World's End", "pirates of the caribbean at world s end"},
+		{"Schindler's List", "schindler s list"},
+		{"WALL·E", "wall e"},
+		{"2001: A Space Odyssey", "2001 a space odyssey"},
+		{"Kill Bill: Vol. 1", "kill bill vol 1"},
+		{"Se7en", "se7en"},
+		{"Toy Story 3", "toy story 3"},
+		{"  Dune   Part   Two  ", "dune 2"},
+		{"Mix Civil Vivid", "mix civil vivid"},
+	}
+	for _, tc := range tests {
+		if got := NormalizeTitle(tc.in); got != tc.want {
+			t.Errorf("NormalizeTitle(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTitleMatches(t *testing.T) {
+	tests := []struct {
+		query, title string
+		loose        bool
+		wantMatch    bool
+		wantStrong   bool
+	}{
+		{"Dune: Part Two", "Dune Part 2 (2024)", false, true, true},
+		{"Dune: Part Two", "Dune 2 (2024)", false, true, true},
+		{"Dune: Part Two", "Dune: Part Two (2024)", false, true, true},
+		{"Dune: Part Two", "Dune: Part Two 2024 1080p", false, true, true},
+		{"Dune: Part Two", "Dune (2021)", false, false, false},
+		{"Dune: Part Two", "Dune: Part Three (2026)", false, false, false},
+		{"Dune: Part Two", "Dune: Part Three (2026)", true, false, false},
+		{"Dune: Part Two", "Dune (2021)", true, false, false},
+		{"Dune", "Dune (2021)", false, true, true},
+		{"Dune", "Dune 7.8 • 2021 • Movie", false, true, true},
+		{"The Batman", "Batman (2022)", false, true, true},
+		{"Batman", "The Batman (2022)", false, true, true},
+		{"The Dark Knight", "Dark Knight (2008)", false, true, true},
+		{"Amélie", "Amelie (2001)", false, true, true},
+		{"Café Society", "Cafe Society (2016)", false, true, true},
+		{"Fast & Furious", "Fast and Furious (2009)", false, true, true},
+		{"Fast & Furious", "Fast Furious (2009)", false, false, false},
+		{"Fast & Furious", "Fast Furious (2009)", true, true, false},
+		{"Rocky II", "Rocky 2 (1979)", false, true, true},
+		{"Star Wars: Episode IV - A New Hope", "Star Wars Episode 4 A New Hope (1977)", false, true, true},
+		{"The Lord of the Rings: The Two Towers", "Lord of the Rings Two Towers (2002)", false, true, true},
+		{"Mission: Impossible – Dead Reckoning Part One", "Mission Impossible Dead Reckoning 1 (2023)", false, true, true},
+		{"Spider-Man: No Way Home", "Spider Man No Way Home (2021)", false, true, true},
+		{"WALL·E", "Wall-E (2008)", false, true, true},
+		{"Harry Potter and the Sorcerer's Stone", "Harry Potter & the Sorcerer's Stone (2001)", false, true, true},
+		{"Dune: Part Two", "Dune", true, false, false},
+	}
+	for _, tc := range tests {
+		match, strong := TitleMatches(tc.query, tc.title, tc.loose)
+		if match != tc.wantMatch || strong != tc.wantStrong {
+			t.Errorf("TitleMatches(%q, %q, loose=%v) = (%v, %v), want (%v, %v)",
+				tc.query, tc.title, tc.loose, match, strong, tc.wantMatch, tc.wantStrong)
+		}
+	}
+}
