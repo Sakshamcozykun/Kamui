@@ -226,6 +226,10 @@ func playQuery(title string) error {
 // yearRe extracts a 4-digit year from a search result title.
 var yearRe = regexp.MustCompile(`\b(19|20)\d{2}\b`)
 
+// parenYearRe extracts a 4-digit year written inside parentheses, which is
+// how result titles usually carry release-year metadata.
+var parenYearRe = regexp.MustCompile(`\((19|20)\d{2}\)`)
+
 // sequelRe matches sequel indicators in titles.
 var sequelRe = regexp.MustCompile(`(?i)\b(part\s*[234]|part\s*(two|three|four|five)|[234]\s*:|\bII\b|\bIII\b|\bIV\b|sequel)\b`)
 
@@ -238,13 +242,29 @@ var sequelRe = regexp.MustCompile(`(?i)\b(part\s*[234]|part\s*(two|three|four|fi
 // year within one year when the title match is strong. The second return value
 // reports whether the tolerant pass produced the results.
 func filterByMovie(results []search.Result, movie imdb.Movie) ([]search.Result, bool) {
-	if out := filterMoviePass(results, movie, false); len(out) > 0 {
-		return out, false
+	strict := filterMoviePass(results, movie, false)
+	// A year-less result can pass the strict pass on title alone. If no
+	// strict result carries the target year, the tolerant pass must still
+	// run, otherwise a single decoy blocks the year tolerance.
+	if hasYearBearingResult(strict) {
+		return strict, false
 	}
 	if out := filterMoviePass(results, movie, true); len(out) > 0 {
 		return out, true
 	}
+	if len(strict) > 0 {
+		return strict, false
+	}
 	return []search.Result{}, false
+}
+
+func hasYearBearingResult(results []search.Result) bool {
+	for _, r := range results {
+		if _, ok := releaseYear(r.Title); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func filterMoviePass(results []search.Result, movie imdb.Movie, tolerant bool) []search.Result {
@@ -252,8 +272,8 @@ func filterMoviePass(results []search.Result, movie imdb.Movie, tolerant bool) [
 	targetIsSequel := isSequelTitle(movie.Title)
 
 	for _, r := range results {
-		// Skip non-media domains (GitHub, Wikipedia, etc.).
-		if u, err := url.Parse(r.URL); err == nil && isNonMediaHost(u.Hostname()) {
+		// Skip non-media domains (GitHub, Wikipedia, etc.) and person pages.
+		if u, err := url.Parse(r.URL); err == nil && (isNonMediaHost(u.Hostname()) || isPersonPath(u.Path)) {
 			continue
 		}
 
@@ -272,11 +292,7 @@ func filterMoviePass(results []search.Result, movie imdb.Movie, tolerant bool) [
 
 		// Years must match exactly in the strict pass. The tolerant pass also
 		// accepts year-1 .. year+1, but only for a strong title match.
-		if found := yearRe.FindString(r.Title); found != "" {
-			year, err := strconv.Atoi(found)
-			if err != nil {
-				continue
-			}
+		if year, ok := releaseYear(r.Title); ok {
 			if tolerant {
 				if year != movie.Year && (absInt(year-movie.Year) > 1 || !strong) {
 					continue
@@ -291,11 +307,43 @@ func filterMoviePass(results []search.Result, movie imdb.Movie, tolerant bool) [
 	return out
 }
 
+// isPersonPath reports whether the URL path points at a person page, which is
+// not a playable media result.
+func isPersonPath(path string) bool {
+	path = strings.ToLower(path)
+	return path == "/person" || strings.HasPrefix(path, "/person/") || strings.Contains(path, "/person/")
+}
+
 func absInt(n int) int {
 	if n < 0 {
 		return -n
 	}
 	return n
+}
+
+// releaseYear returns the release year of a result title. Titles such as
+// "1917 (2019)" or "Blade Runner 2049 (2017)" carry a year-like number of
+// their own, so a year written in parentheses is preferred. Only when no
+// parenthesized year exists does it fall back to the last year in the title.
+func releaseYear(title string) (int, bool) {
+	if matches := parenYearRe.FindAllString(title, -1); len(matches) > 0 {
+		last := matches[len(matches)-1]
+		yearStr := yearRe.FindString(last)
+		year, err := strconv.Atoi(yearStr)
+		if err != nil {
+			return 0, false
+		}
+		return year, true
+	}
+	matches := yearRe.FindAllString(title, -1)
+	if len(matches) == 0 {
+		return 0, false
+	}
+	year, err := strconv.Atoi(matches[len(matches)-1])
+	if err != nil {
+		return 0, false
+	}
+	return year, true
 }
 
 // isSequelTitle reports whether title looks like a sequel. It keeps the

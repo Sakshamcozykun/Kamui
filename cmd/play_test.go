@@ -161,6 +161,18 @@ func TestFilterByMovie(t *testing.T) {
 			input: []string{"A (1998)", "A (2000)"},
 			want:  []string{"A (1998)"},
 		},
+		{
+			name:  "year-like title number is not the release year",
+			movie: imdb.Movie{Title: "1917", Year: 2019},
+			input: []string{"1917 (2019)", "1917 (2018)"},
+			want:  []string{"1917 (2019)"},
+		},
+		{
+			name:  "release year comes after a title number",
+			movie: imdb.Movie{Title: "Blade Runner 2049", Year: 2017},
+			input: []string{"Blade Runner 2049 (2017)", "Blade Runner 2049 (2049)"},
+			want:  []string{"Blade Runner 2049 (2017)"},
+		},
 	}
 
 	for _, tc := range tests {

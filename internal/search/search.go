@@ -120,9 +120,7 @@ var (
 	// Site ratings are metadata, not title text. Removing them keeps rating
 	// digits such as "4/5" or "7.8" from looking like sequel numbers. The
 	// fraction form stays at 10 or below so a title like "9/11" is kept.
-	ratingFractionRe = regexp.MustCompile(`\b(?:10|[0-9])(?:[.,][0-9]{1,2})?\s*/\s*(?:10|[0-9])\b`)
-	ratingDecimalRe  = regexp.MustCompile(`\b(?:10|[0-9])\.[0-9]{1,2}\b`)
-	ratingPercentRe  = regexp.MustCompile(`\b[0-9]{1,3}\s*%`)
+	ratingRe = regexp.MustCompile(`\b(?:10|[0-9])(?:[.,][0-9]{1,2})?\s*/\s*(?:10|[0-9])\b|\b(?:10|[0-9])\.[0-9]{1,2}\b|\b[0-9]{1,3}\s*%`)
 )
 
 // searchPaths are the common query shapes used by small streaming sites. The
@@ -471,6 +469,57 @@ func matchesToken(words map[string]bool, token string, loose bool) bool {
 	return false
 }
 
+// compoundParts splits a compound query token such as "spider-man" into its
+// parts. It returns nil for a single-word token.
+func compoundParts(token string) []string {
+	if !strings.Contains(token, "-") {
+		return nil
+	}
+	parts := strings.Split(token, "-")
+	if len(parts) < 2 {
+		return nil
+	}
+	for _, part := range parts {
+		if part == "" {
+			return nil
+		}
+	}
+	return parts
+}
+
+// matchesQueryToken reports whether one query token matches the title words.
+// A compound token ("spider-man") matches when its joined spelling appears or
+// when every part appears, so "Spider-Man 2" does not match "Iron Man 2".
+// Numeric tokens and numeric parts match only rating-free words.
+func matchesQueryToken(words, normWords map[string]bool, token string, loose bool) bool {
+	if parts := compoundParts(token); parts != nil {
+		// The joined spelling must match a whole word. Fuzzy matching would
+		// let "spiderman2" match "spiderman" and hide a missing part.
+		if words[strings.ReplaceAll(token, "-", "")] {
+			return true
+		}
+		for _, part := range parts {
+			// Articles inside a compound ("the-batman") are ignored, just like
+			// standalone articles.
+			if part == "the" || part == "a" || part == "an" {
+				continue
+			}
+			candidates := words
+			if allDigits([]rune(part)) {
+				candidates = normWords
+			}
+			if !matchesToken(candidates, part, loose) {
+				return false
+			}
+		}
+		return true
+	}
+	if allDigits([]rune(token)) {
+		return matchesToken(normWords, token, loose)
+	}
+	return matchesToken(words, token, loose)
+}
+
 // fuzzyWordMatch accepts a one-letter spelling difference, such as the
 // missing "n" in "lafzo" for "lafzon". It deliberately requires a shared
 // three-letter prefix and a minimum length so it does not turn whole-word
@@ -546,13 +595,16 @@ func containsPhrase(title string, tokens []string, loose bool) bool {
 	for i, word := range titleWords {
 		variants[i] = wordVariants(word)
 	}
-	for start := 0; start+len(tokens) <= len(variants); start++ {
+	for start := 0; start < len(variants); start++ {
+		pos := start
 		matched := true
-		for i, token := range tokens {
-			if !matchesToken(variants[start+i], token, loose) {
+		for _, token := range tokens {
+			next, ok := matchPhraseToken(variants, pos, token, loose)
+			if !ok {
 				matched = false
 				break
 			}
+			pos = next
 		}
 		if matched {
 			return true
@@ -561,11 +613,55 @@ func containsPhrase(title string, tokens []string, loose bool) bool {
 	return false
 }
 
+// matchPhraseToken matches one query token starting at variants[pos] and
+// returns the next position. A compound token ("spider-man") matches the
+// joined spelling in one title word or all its parts in consecutive words.
+func matchPhraseToken(variants []map[string]bool, pos int, token string, loose bool) (int, bool) {
+	if pos >= len(variants) {
+		return 0, false
+	}
+	if parts := compoundParts(token); parts != nil {
+		joined := strings.ReplaceAll(token, "-", "")
+		if matchesToken(variants[pos], joined, loose) {
+			return pos + 1, true
+		}
+		// Walk the parts, skipping articles without consuming a title word.
+		pos2 := pos
+		for _, part := range parts {
+			if part == "the" || part == "a" || part == "an" {
+				continue
+			}
+			if pos2 >= len(variants) {
+				return 0, false
+			}
+			if !matchesToken(variants[pos2], part, loose) {
+				return 0, false
+			}
+			pos2++
+		}
+		if pos2 == pos {
+			// All parts were articles: accept without consuming a word.
+			return pos, true
+		}
+		return pos2, true
+	}
+	if matchesToken(variants[pos], token, loose) {
+		return pos + 1, true
+	}
+	return 0, false
+}
+
 // exactPhrase reports whether the visible text is just the searched title.
 // Short queries such as "dune" match many different books; an exact match is
 // a much stronger signal and should rank first.
 func exactPhrase(title string, tokens []string, loose bool) bool {
 	words := strings.Fields(title)
+	// Try the complete title first. A compound token such as "woman-1984"
+	// consumes a year that is part of the title, so it must not be treated
+	// as release-year metadata and removed.
+	if exactPhraseWords(words, tokens, loose) {
+		return true
+	}
 	// Result titles usually append the release year ("Spider-Man 2 2004" or
 	// "Spider-Man 2 (2004)"). It is metadata, not part of the title, so
 	// ignore a trailing release year when deciding if this is an exact match.
@@ -573,16 +669,27 @@ func exactPhrase(title string, tokens []string, loose bool) bool {
 	// future and stay, keeping sequels from looking like exact matches.
 	for len(words) > len(tokens) && isReleaseYear(words[len(words)-1]) {
 		words = words[:len(words)-1]
-	}
-	if len(words) != len(tokens) {
-		return false
-	}
-	for i, word := range words {
-		if !matchesToken(wordVariants(word), tokens[i], loose) {
-			return false
+		if exactPhraseWords(words, tokens, loose) {
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+func exactPhraseWords(words []string, tokens []string, loose bool) bool {
+	variants := make([]map[string]bool, len(words))
+	for i, word := range words {
+		variants[i] = wordVariants(word)
+	}
+	pos := 0
+	for _, token := range tokens {
+		next, ok := matchPhraseToken(variants, pos, token, loose)
+		if !ok {
+			return false
+		}
+		pos = next
+	}
+	return pos == len(variants)
 }
 
 func isReleaseYear(word string) bool {
@@ -651,9 +758,7 @@ func isSequenceWord(word string) bool {
 // whitespace collapsed. Site ratings ("7.8", "4/5", "85%") are removed so their
 // digits do not look like sequel numbers.
 func NormalizeTitle(s string) string {
-	s = ratingFractionRe.ReplaceAllString(s, " ")
-	s = ratingDecimalRe.ReplaceAllString(s, " ")
-	s = ratingPercentRe.ReplaceAllString(s, " ")
+	s = stripRatings(s)
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
 		if unicode.Is(unicode.Mn, r) {
@@ -706,20 +811,126 @@ func NormalizeTitle(s string) string {
 	return strings.Join(out, " ")
 }
 
+// stripRatings removes rating values that sit next to other title text. A
+// rating-shaped value that is the whole title ("2.0", "4/5") or the leading
+// part of a number-only title ("2.0 (2018)") is title text, not metadata, so
+// it stays.
+func stripRatings(s string) string {
+	matches := ratingRe.FindAllStringIndex(s, -1)
+	if len(matches) == 0 {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		leftHasContent := hasContent(s[:m[0]])
+		rightHasLetters := false
+		for _, r := range s[m[1]:] {
+			if unicode.IsLetter(r) {
+				rightHasLetters = true
+				break
+			}
+		}
+		if !leftHasContent && !rightHasLetters {
+			continue
+		}
+		b.WriteString(s[last:m[0]])
+		b.WriteByte(' ')
+		last = m[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+func hasContent(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // titleTokens returns the normalized words of a title without articles.
+// A punctuation-joined compound such as "Spider-Man" stays one token, so its
+// joined spelling ("Spiderman") and its separate words both still match.
 func titleTokens(s string) []string {
-	fields := strings.Fields(NormalizeTitle(s))
-	out := make([]string, 0, len(fields))
-	for _, field := range fields {
-		switch field {
+	// Remove ratings from the whole query first, so a value such as "7.8"
+	// in "Dune 7.8" is still seen next to title text and removed. A title
+	// that is only a rating-shaped number ("2.0") still keeps its digits.
+	s = stripRatings(s)
+	words := strings.Fields(s)
+	fields := make([]string, 0, len(words))
+	for i, word := range words {
+		parts := strings.Fields(NormalizeTitle(word))
+		if len(parts) == 0 {
+			continue
+		}
+		// Split a compound only when its last part is a sequence word and the
+		// next field is a number that needs normalization. This keeps
+		// "Dune:Part Two" becoming "dune 2" while "Green-Book" stays joined.
+		splitSequence := false
+		if len(parts) > 1 && isSequenceWord(parts[len(parts)-1]) && i+1 < len(words) {
+			nextParts := strings.Fields(NormalizeTitle(words[i+1]))
+			if len(nextParts) > 0 {
+				next := nextParts[0]
+				if _, ok := romanNumerals[next]; ok {
+					splitSequence = true
+				}
+				if _, ok := numberWords[next]; ok {
+					splitSequence = true
+				}
+				if allDigits([]rune(next)) {
+					splitSequence = true
+				}
+			}
+		}
+		if len(parts) > 1 && !splitSequence {
+			fields = append(fields, strings.Join(parts, "-"))
+			continue
+		}
+		fields = append(fields, parts...)
+	}
+
+	tokens := make([]string, len(fields))
+	for i, tok := range fields {
+		prev := ""
+		if i > 0 {
+			prev = fields[i-1]
+		}
+		if !strings.Contains(tok, "-") {
+			if n, ok := romanNumerals[tok]; ok && isSequenceWord(prev) {
+				tokens[i] = strconv.Itoa(n)
+				continue
+			}
+			if isSequenceWord(prev) {
+				if n, ok := numberWords[tok]; ok {
+					tokens[i] = strconv.Itoa(n)
+					continue
+				}
+			}
+		}
+		tokens[i] = tok
+	}
+
+	out := make([]string, 0, len(tokens))
+	for i, tok := range tokens {
+		// "Part 2" and "2" mean the same thing in a title, so drop "part" when
+		// a number follows it.
+		if tok == "part" && i+1 < len(tokens) {
+			if _, err := strconv.Atoi(tokens[i+1]); err == nil {
+				continue
+			}
+		}
+		switch tok {
 		case "the", "a", "an":
 			continue
 		}
-		out = append(out, field)
+		out = append(out, tok)
 	}
 	if len(out) == 0 {
 		// A title that is only an article ("A") must keep its token.
-		return fields
+		return tokens
 	}
 	return out
 }
@@ -745,8 +956,17 @@ func TitleMatches(query, title string, loose bool) (matched, strong bool) {
 	}
 	hits := 0
 	for _, tok := range q {
-		ok := matchesToken(words, tok, loose)
-		if !ok && allDigits([]rune(tok)) {
+		ok := matchesQueryToken(words, words, tok, loose)
+		mandatory := allDigits([]rune(tok))
+		if !mandatory {
+			for _, part := range compoundParts(tok) {
+				if allDigits([]rune(part)) {
+					mandatory = true
+					break
+				}
+			}
+		}
+		if !ok && mandatory {
 			// Sequel numbers and title years must match exactly. Loose
 			// matching may drop a word, but never a number.
 			return false, false
@@ -783,13 +1003,22 @@ func scoreMatch(title, href string, tokens []string, starred bool, loose bool) (
 	// The visible text must actually match. A URL full of the right words is
 	// not enough: search pages often put those words in tracking links with
 	// useless text like "Most relevant" or "Click here".
-	words := wordVariants(lowerTitle)
-	for word := range wordVariants(normalizedTitle) {
+	rawWords := wordVariants(lowerTitle)
+	normWords := wordVariants(normalizedTitle)
+	words := make(map[string]bool, len(rawWords)+len(normWords))
+	for word := range rawWords {
+		words[word] = true
+	}
+	for word := range normWords {
 		words[word] = true
 	}
 	titleHits := 0
 	for _, token := range tokens {
-		if matchesToken(words, token, loose) {
+		// Rating digits are removed from the normalized title. Numeric
+		// tokens such as a sequel number or year, including numeric parts
+		// of a compound token, match only real title words, not a rating
+		// like "2/5".
+		if matchesQueryToken(words, normWords, token, loose) {
 			titleHits++
 		}
 	}
