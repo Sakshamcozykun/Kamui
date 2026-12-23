@@ -60,7 +60,10 @@ play the selected track or queue a similar-song radio mix.
 `kamui anime "naruto"` picks a show, sub or dub, and episode, then streams it
 natively in your terminal with English subtitles, auto-next, and resume.
 
-<img src="docs/screenshots/anime.png" alt="Kamui selecting Naruto episode 1 and streaming it in mpv with subtitles, progress, and auto-next" width="760">
+<p align="center">
+  <img src="docs/screenshots/anime-search.png" alt="Searching for Naruto in kamui anime in a Windows terminal" width="460">
+  <img src="docs/screenshots/anime-play.png" alt="Naruto episode 1 playing in mpv with English subtitles" width="460">
+</p>
 
 ### Inspect the catalogue
 
