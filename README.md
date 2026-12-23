@@ -11,12 +11,22 @@
 
 Kamui is a cross-platform Go CLI for finding things to watch and read, checking
 which sources still respond, looking up movie details and posters, and playing
-what it finds with `mpv` and `yt-dlp`. Its catalogue is adapted from the
-community-maintained [FMHY directory](https://fmhy.net), plus a small set of
-curated anime, manga, and book lists.
+what it finds with `mpv` and `yt-dlp`. It also streams anime directly in `mpv`
+from [miruro.cx](https://miruro.cx), with episode picking, English subtitles,
+automatic next-episode prefetch, and resume support. Its catalogue is adapted
+from the community-maintained [FMHY directory](https://fmhy.net), plus a small
+set of curated anime, manga, and book lists.
+
+> **Stream anime now:** `kamui anime "naruto"` picks a show and episode, then
+> plays it in `mpv` with sub/dub choice, subtitles, auto-next, and resume.
 
 ## Why Kamui
 
+- **Anime streaming built in.** `kamui anime "frieren"` streams from
+  `miruro.cx` in `mpv`: choose sub or dub, download English subtitles, prefetch
+  the next episode, skip openings and endings, and resume where you left off.
+  If the site is unavailable or has no match, Kamui falls back to FMHY anime
+  links.
 - **One place for search and playback.** Go from a title to a browser link or a
   playing video without opening five tabs.
 - **Know what actually works.** Sources are probed in parallel and cached, so
@@ -25,8 +35,8 @@ curated anime, manga, and book lists.
   genre, plot, and a poster rendered in the terminal.
 - **More than films.** Dedicated `anime`, `manga`, `book`, `pdf`, and `novel`
   commands search only the sources that fit what you are looking for, and
-  `kamui anime` can stream episodes in mpv, remember your place, and queue the
-  next episode for you.
+  `kamui anime` can stream episodes, remember your place, and queue the next
+  episode for you.
 - **Music without leaving the shell.** Search YouTube through `yt-dlp`, pick a
   track, or start a similar-song radio queue.
 - **No accounts, no server.** Everything runs locally. The only optional key is
@@ -36,6 +46,47 @@ curated anime, manga, and book lists.
   `KAMUI_NO_UPDATE=1` to skip the check.
 - **Built to be extended.** Small Go packages for the catalogue, probing,
   search, metadata, resolvers, and playback.
+
+## Anime
+
+Anime is a first-class command in Kamui:
+
+```sh
+kamui anime "naruto"                    # pick a show, audio, and episode; play in mpv
+kamui anime "one piece" 1151 --dub      # English dub, one episode
+kamui anime "frieren" 12-24 --sub       # a range in one mpv window
+kamui anime "one piece" --list          # list episodes and audio options
+kamui anime "one piece" 1151 --print    # print direct stream URLs
+kamui anime "one piece" 1151- --m3u=op.m3u   # save a playlist instead of playing
+kamui anime "one piece" --links         # skip miruro.cx, search anime links
+kamui anime                             # continue watching from history
+```
+
+`kamui anime "frieren"` searches [miruro.cx](https://miruro.cx), lets you pick
+the show, audio language, and episode, then plays it in `mpv`. While an episode
+plays, the next one is prepared in the background. Openings and endings marked
+as chapters are skipped automatically (press Tab to skip by hand), and chapters
+are left alone with `--no-skip`. Your place, volume, and audio/subtitle tweaks
+are saved in `watch.json` under Kamui's config folder. Run `kamui anime` with no
+title to continue where you left off.
+
+A title with a trailing episode (for example `kamui anime "one piece" 1151`) or
+a pasted Miruro watch URL (for example `https://miruro.cx/watch/...?ep=12`)
+skips the search picker. The older catalogue flags (`--refresh`, `--workers`,
+`--timeout`, `--limit`, `--max`, `--debug`) apply to `--links`/`--json` and to
+the fallback search. If miruro.cx is down, has no match, or no stream host will
+serve the episode (every mirror is dead or the site rejects the request), Kamui
+searches the anime link sources and prints browser links instead.
+
+| Flag | Purpose |
+| --- | --- |
+| `--sub`, `--dub` | Choose Japanese audio with English subs, or English dub |
+| `-e`, `--episode SPEC` | Episode or range: `12`, `12-24`, `12.5`, or `12-` through the newest |
+| `--list` | List episodes and exit |
+| `--print` | Print stream URLs instead of starting mpv |
+| `--m3u[=PATH]` | Write an `.m3u` playlist; bare `--m3u` picks a name |
+| `--no-skip` | Keep opening and ending chapters |
+| `--links`, `--json` | Search FMHY anime link sources directly instead of streaming |
 
 ## Screenshots
 
@@ -132,10 +183,12 @@ Linux distributions. The non-playback commands work either way.
 
 ```sh
 kamui                          # show the command overview
+kamui anime "naruto"           # stream anime in mpv from miruro.cx
+kamui anime "naruto" 1 --sub   # start a specific episode
+kamui anime                    # continue where you left off
 kamui "Dune"                   # metadata and browser links
 kamui play "Dune"              # try to play in mpv
 kamui select "Dune"            # choose a source and print its link
-kamui anime "frieren"          # stream anime in mpv; no title continues last time
 kamui manga "berserk"          # manga and comic sources only
 kamui book "dune"              # ebook sources
 kamui music "pink floyd"       # search tracks, play, or start radio
@@ -193,43 +246,6 @@ examples.
 | `--json` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Print raw JSON instead of a table |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
 | `--debug` | `play`, `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Show what each site did |
-
-### Anime
-
-`kamui anime "frieren"` searches miruro.cx, lets you pick the show, audio
-language, and episode, then plays it in `mpv`. While an episode plays, the next
-one is prepared in the background. Openings and endings marked as chapters are
-skipped automatically (press Tab to skip by hand), and chapters are left alone
-with `--no-skip`. Your place, volume, and audio/subtitle tweaks are saved in
-`watch.json` under Kamui's config folder. Run `kamui anime` with no title to
-continue where you left off.
-
-```sh
-kamui anime "one piece" 1151 --dub       # English dub, one episode
-kamui anime "frieren" 12-24 --sub        # a range in one mpv window
-kamui anime "one piece" --list           # list episodes and audio options
-kamui anime "one piece" 1151 --print     # print direct stream URLs
-kamui anime "one piece" 1151- --m3u=op.m3u   # save a playlist instead of playing
-kamui anime "one piece" --links          # skip miruro.cx, search anime links
-```
-
-| Flag | Purpose |
-| --- | --- |
-| `--sub`, `--dub` | Choose Japanese audio with English subs, or English dub |
-| `-e`, `--episode SPEC` | Episode or range: `12`, `12-24`, `12.5`, or `12-` through the newest |
-| `--list` | List episodes and exit |
-| `--print` | Print stream URLs instead of starting mpv |
-| `--m3u[=PATH]` | Write an `.m3u` playlist; bare `--m3u` picks a name |
-| `--no-skip` | Keep opening and ending chapters |
-| `--links`, `--json` | Search FMHY anime link sources directly instead of streaming |
-
-A title with a trailing episode (for example `kamui anime "one piece" 1151`) or
-a pasted Miruro watch URL (for example `https://miruro.cx/watch/...?ep=12`)
-skips the search picker. The older catalogue flags (`--refresh`, `--workers`,
-`--timeout`, `--limit`, `--max`, `--debug`) apply to `--links`/`--json` and to
-the fallback search. If miruro.cx is down, has no match, or no stream host will
-serve the episode (every mirror is dead or the site rejects the request), Kamui
-searches the anime link sources and prints browser links instead.
 
 ## Source lists
 
