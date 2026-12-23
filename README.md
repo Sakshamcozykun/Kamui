@@ -55,6 +55,13 @@ play the selected track or queue a similar-song radio mix.
 
 <img src="docs/screenshots/music.png" alt="Kamui music search results for Pink Floyd" width="780">
 
+### Stream anime
+
+`kamui anime "naruto"` picks a show, sub or dub, and episode, then streams it
+natively in your terminal with English subtitles, auto-next, and resume.
+
+<img src="docs/screenshots/anime.png" alt="Kamui selecting Naruto episode 1 and streaming it in mpv with subtitles, progress, and auto-next" width="760">
+
 ### Inspect the catalogue
 
 `kamui sources --starred` shows the hand-picked sites, grouped by section.
@@ -198,8 +205,6 @@ skipped automatically (press Tab to skip by hand), and chapters are left alone
 with `--no-skip`. Your place, volume, and audio/subtitle tweaks are saved in
 `watch.json` under Kamui's config folder. Run `kamui anime` with no title to
 continue where you left off.
-
-<img src="docs/screenshots/anime.png" alt="Kamui picking Naruto episode 1 and starting playback in mpv" width="760">
 
 ```sh
 kamui anime "one piece" 1151 --dub       # English dub, one episode
