@@ -238,14 +238,13 @@ func newTestSite(t *testing.T, setup func(site *testSite)) *testSite {
 	t.Helper()
 	site := &testSite{log: &requestLog{}}
 	site.srv = httptest.NewUnstartedServer(http.HandlerFunc(site.serve))
-	// Start sets URL only once the listener starts serving; make it available
-	// to setup so fixtures can embed absolute stream and subtitle URLs.
-	site.srv.URL = "http://" + site.srv.Listener.Addr().String()
+	// Start assigns srv.URL. No requests arrive until setup has populated the
+	// fixtures, and setup can safely embed the server URL in them.
+	site.srv.Start()
+	t.Cleanup(site.srv.Close)
 	if setup != nil {
 		setup(site)
 	}
-	site.srv.Start()
-	t.Cleanup(site.srv.Close)
 	return site
 }
 
