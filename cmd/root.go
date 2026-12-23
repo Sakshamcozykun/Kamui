@@ -33,7 +33,7 @@ Subcommands:
   sources   list available sources
   probe     check which sources are reachable
   search    search every live site in parallel (no playback)
-  anime     search anime streaming sites only
+  anime     watch anime in mpv, or search anime links
   manga     search manga and comic sources
   book      search ebook sources
   pdf       search PDF and full-text ebook catalogues
@@ -158,7 +158,7 @@ func printWelcome() {
   kamui music "artist - track"     Search and play music
   kamui select "movie title"       Search and choose a result
   kamui search "movie title"       Search live sites, no playback
-  kamui anime "anime title"        Search anime streaming sites only
+  kamui anime "anime title"        Watch anime in mpv, or search anime links
   kamui manga "manga title"        Search manga and comic sources
   kamui book "book title"          Search ebook sources
   kamui pdf "book title"           Search PDF/full-text book catalogues
