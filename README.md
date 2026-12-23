@@ -31,6 +31,9 @@ curated anime, manga, and book lists.
   track, or start a similar-song radio queue.
 - **No accounts, no server.** Everything runs locally. The only optional key is
   a free OMDb key for richer metadata.
+- **Updates itself.** Each run checks the latest release, verifies the new
+  binary's SHA-256, swaps it in, and restarts the command. Set
+  `KAMUI_NO_UPDATE=1` to skip the check.
 - **Built to be extended.** Small Go packages for the catalogue, probing,
   search, metadata, resolvers, and playback.
 
@@ -398,8 +401,11 @@ go test ./...
 go build ./...
 ```
 
-GitHub Actions runs tests and builds on Linux and Windows. Pushing a `v*` tag
-builds release binaries for Windows, Linux, and macOS (amd64 and arm64).
+GitHub Actions runs tests and builds on Linux and Windows. Pushing to `main`
+publishes a rolling `latest` release, and installed copies update themselves on
+their next run. Pushing a `v*` tag publishes a versioned release. Both build
+Windows, Linux, and macOS binaries (amd64 and arm64) with `version.txt` and
+`sha256sums.txt` for the updater.
 
 Contributions are welcome. For a new source list, resolver, or output feature,
 open an issue first with the command you ran and the output you expected. Keep
