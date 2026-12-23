@@ -1,53 +1,37 @@
 # Kamui
 
-**Media discovery and playback from your terminal.**
+**Movies and anime, right from your terminal.**
 
 [![Go CI](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml/badge.svg)](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml)
 [![Go version](https://img.shields.io/github/go-mod/go-version/sakshamcozykun/Kamui)](https://github.com/sakshamcozykun/Kamui/blob/main/go.mod)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4c8eda)](#install)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/sakshamcozykun/Kamui/issues)
 
-<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
-
-Kamui is a cross-platform Go CLI for finding things to watch and read, checking
-which sources still respond, looking up movie details and posters, and playing
-what it finds with `mpv` and `yt-dlp`. It also streams anime directly in `mpv`
-from [miruro.cx](https://miruro.cx), with episode picking, English subtitles,
+Kamui is a cross-platform Go CLI for watching movies and anime from your
+terminal. Look up a film with `kamui "Dune"` for ratings, plot, and a terminal
+poster, then play it in `mpv` or open a browser source. For anime, run
+`kamui anime "naruto"` to stream episodes natively in your terminal from
+[miruro.cx](https://miruro.cx), with sub/dub choice, English subtitles,
 automatic next-episode prefetch, and resume support. Its catalogue is adapted
 from the community-maintained [FMHY directory](https://fmhy.net), plus a small
 set of curated anime, manga, and book lists.
 
-> **Stream anime now:** `kamui anime "naruto"` picks a show and episode, then
-> plays it in `mpv` with sub/dub choice, subtitles, auto-next, and resume.
+## Movie
 
-## Why Kamui
+`kamui "Dune"` resolves the right release and prints its ratings, runtime,
+genres, plot, and poster right in the terminal. From there, play it with `mpv`
+or pick a browser source; `kamui play "Dune"` tries playback directly.
 
-- **Anime streaming built in.** `kamui anime "frieren"` streams from
-  `miruro.cx` in `mpv`: choose sub or dub, download English subtitles, prefetch
-  the next episode, skip openings and endings, and resume where you left off.
-  If the site is unavailable or has no match, Kamui falls back to FMHY anime
-  links.
-- **One place for search and playback.** Go from a title to a browser link or a
-  playing video without opening five tabs.
-- **Know what actually works.** Sources are probed in parallel and cached, so
-  dead or blocked sites drop out before you waste time on them.
-- **Movie intelligence built in.** IMDb resolution, OMDb ratings, runtime,
-  genre, plot, and a poster rendered in the terminal.
-- **More than films.** Dedicated `anime`, `manga`, `book`, `pdf`, and `novel`
-  commands search only the sources that fit what you are looking for, and
-  `kamui anime` can stream episodes, remember your place, and queue the next
-  episode for you.
-- **Music without leaving the shell.** Search YouTube through `yt-dlp`, pick a
-  track, or start a similar-song radio queue.
-- **No accounts, no server.** Everything runs locally. The only optional key is
-  a free OMDb key for richer metadata.
-- **Updates itself.** Each run checks the latest release, verifies the new
-  binary's SHA-256, swaps it in, and restarts the command. Set
-  `KAMUI_NO_UPDATE=1` to skip the check.
-- **Built to be extended.** Small Go packages for the catalogue, probing,
-  search, metadata, resolvers, and playback.
+<img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
 
 ## Anime
+
+`kamui anime "naruto"` plays anime natively in your terminal. Pick a show, sub
+or dub, and an episode, and Kamui streams it in `mpv` with English subtitles,
+prefetches the next episode, skips openings and endings, and remembers where
+you left off.
+
+<img src="docs/screenshots/anime.png" alt="Kamui picking Naruto episode 1 and starting playback in mpv" width="760">
 
 Anime is a first-class command in Kamui:
 
@@ -88,14 +72,34 @@ searches the anime link sources and prints browser links instead.
 | `--no-skip` | Keep opening and ending chapters |
 | `--links`, `--json` | Search FMHY anime link sources directly instead of streaming |
 
-## Screenshots
+## Why Kamui
 
-### Look up a movie
+- **Anime streaming built in.** `kamui anime "naruto"` streams from
+  `miruro.cx` natively in your terminal through `mpv`: choose sub or dub,
+  download English subtitles, prefetch the next episode, skip openings and
+  endings, and resume where you left off. If the site is unavailable or has no
+  match, Kamui falls back to FMHY anime links.
+- **One place for search and playback.** Go from a title to a browser link or a
+  playing video without opening five tabs.
+- **Know what actually works.** Sources are probed in parallel and cached, so
+  dead or blocked sites drop out before you waste time on them.
+- **Movie intelligence built in.** IMDb resolution, OMDb ratings, runtime,
+  genre, plot, and a poster rendered in the terminal.
+- **More than films.** Dedicated `anime`, `manga`, `book`, `pdf`, and `novel`
+  commands search only the sources that fit what you are looking for, and
+  `kamui anime` can stream episodes, remember your place, and queue the next
+  episode for you.
+- **Music without leaving the shell.** Search YouTube through `yt-dlp`, pick a
+  track, or start a similar-song radio queue.
+- **No accounts, no server.** Everything runs locally. The only optional key is
+  a free OMDb key for richer metadata.
+- **Updates itself.** Each run checks the latest release, verifies the new
+  binary's SHA-256, swaps it in, and restarts the command. Set
+  `KAMUI_NO_UPDATE=1` to skip the check.
+- **Built to be extended.** Small Go packages for the catalogue, probing,
+  search, metadata, resolvers, and playback.
 
-`kamui "Dune"` resolves the title, lets you pick the right release, and prints
-metadata with a terminal poster.
-
-<img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
+## More screenshots
 
 ### Pick where to watch
 
