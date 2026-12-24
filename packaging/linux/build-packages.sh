@@ -49,7 +49,6 @@ Release: 1
 Summary: Movies, anime, manga, music and books from your terminal
 License: MIT
 URL: $homepage
-BuildArch: $rpmarch
 
 %description
 Kamui is a cross-platform command line app for finding and playing movies,
