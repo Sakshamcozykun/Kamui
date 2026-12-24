@@ -47,12 +47,16 @@ metadata with a terminal poster.
 
 <img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
 
-### Pick where to watch
+### Play directly in your terminal
 
-Results are filtered to the selected title and year, then printed as one
-browser link per source.
+`kamui play "howls moving castle"` looks up the film, resolves a stream, and
+plays it directly in `mpv`. If a direct stream cannot be prepared, Kamui falls
+back to browser links so you can pick another source yourself.
 
-<img src="docs/screenshots/browse.png" alt="Kamui listing browser links for Dune" width="620">
+<p align="center">
+  <img src="docs/screenshots/movie-terminal.png" alt="kamui play howls moving castle showing film details and a terminal poster in PowerShell" width="490">
+  <img src="docs/screenshots/movie-playing.png" alt="Howl's Moving Castle playing in mpv" width="410">
+</p>
 
 ### Play music
 
