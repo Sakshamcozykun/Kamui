@@ -162,7 +162,7 @@ func printWelcome() {
   kamui sources                    List recommended sites
   kamui probe                      Check site health
   kamui doctor                     Check playback dependencies
-  kamui library add "movie title"   Add a title to your watchlist
+  kamui library add "movie title"  Add a title to your watchlist
   kamui library watchlist          Show your watchlist
   kamui library history            Show search history
   kamui config                     Show configuration status
