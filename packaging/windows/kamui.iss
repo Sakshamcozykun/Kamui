@@ -34,11 +34,11 @@ UninstallDisplayIcon={app}\kamui.exe
 Source: "..\..\dist\kamui-windows-amd64.exe"; DestDir: "{app}"; DestName: "kamui.exe"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Kamui"; Filename: "{%COMSPEC}"; Parameters: "/k ""{app}\kamui.exe"""; WorkingDir: "{userprofile}"; Comment: "Open Kamui in a terminal"
+Name: "{group}\Kamui"; Filename: "{%COMSPEC}"; Parameters: "/k ""{app}\kamui.exe"""; WorkingDir: "{%USERPROFILE}"; Comment: "Open Kamui in a terminal"
 Name: "{group}\Uninstall Kamui"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{%COMSPEC}"; Parameters: "/k ""{app}\kamui.exe"""; WorkingDir: "{userprofile}"; Description: "Open Kamui now"; Flags: nowait postinstall skipifsilent
+Filename: "{%COMSPEC}"; Parameters: "/k ""{app}\kamui.exe"""; WorkingDir: "{%USERPROFILE}"; Description: "Open Kamui now"; Flags: nowait postinstall skipifsilent
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath('{app}')

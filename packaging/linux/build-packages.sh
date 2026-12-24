@@ -61,7 +61,7 @@ install -Dm755 %{_sourcedir}/kamui %{buildroot}%{_bindir}/kamui
 %files
 %{_bindir}/kamui
 EOF
-  rpmbuild --define "_topdir $topdir" -bb "$topdir/SPECS/kamui.spec"
+  rpmbuild --target "$rpmarch" --define "_topdir $topdir" -bb "$topdir/SPECS/kamui.spec"
   cp "$topdir/RPMS/$rpmarch/kamui-$version-1.$rpmarch.rpm" "dist/kamui-linux-${arch}.rpm"
   rm -rf "$topdir"
 done
