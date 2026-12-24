@@ -10,7 +10,7 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,13 +39,72 @@ jobs:
           cp dist/kamui-windows-amd64.exe dist/pkg/kamui.exe
           (cd dist/pkg && zip -q -r ../kamui-windows-amd64.zip kamui.exe)
           rm -rf dist/pkg
+      - name: Build Linux packages
+        shell: bash
+        run: |
+          version="0.4.0"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then version="${GITHUB_REF_NAME#v}"; fi
+          bash packaging/linux/build-packages.sh "$version"
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build Windows binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -ldflags "-X main.buildCommit=${{ github.sha }}" -o dist/kamui-windows-amd64.exe .
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" -replace '^v', '' } else { "0.4.0" }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DKamuiVersion=$version" "packaging\windows\kamui.iss"
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/kamui-windows-amd64-setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: [build, windows-installer]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - name: Create checksums
+        shell: bash
+        run: |
           printf '%s\n' "${GITHUB_SHA}" > dist/version.txt
           (cd dist && sha256sum kamui-* > sha256sums.txt)
+          ls -lh dist
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          overwrite_files: true
           make_latest: true
       - name: Publish rolling latest build
         if: startsWith(github.ref, 'refs/heads/')
