@@ -23,10 +23,12 @@ curated anime, manga, and book lists.
 - **Anime.** `kamui anime "frieren"` picks a show, sub or dub, and episode, then
   streams it in `mpv` with next-episode prefetch, chapter skipping, and resume.
 - **Manga.** `kamui manga "berserk"` searches MangaDex, MangaPill, and
-  MangaKatana, lets you pick a title and chapter, and draws the pages right in
-  your terminal.
+  MangaKatana, lets you pick a title and chapter, and opens a local browser
+  reader with full-resolution pages and arrow-key navigation. It works from any
+  terminal on Windows, Linux, and macOS.
 - **Books.** `kamui book "dune"` searches ebooks, public-domain and PDF
-  catalogues, and light/web novel sources in one command.
+  catalogues, and light/web novel sources in one command, then lets you pick a
+  result to open in your browser.
 - **Music and radio.** `kamui music "pink floyd"` searches YouTube, plays a
   track, or queues a similar-song radio mix.
 - **Catalogue tools.** `kamui sources`, `kamui probe`, and `kamui search` list,
@@ -144,8 +146,8 @@ kamui "Dune"                   # metadata and browser links
 kamui play "Dune"              # resolve and play in mpv
 kamui select "Dune"            # choose a source and print its link
 kamui anime "frieren"          # stream anime in mpv
-kamui manga "berserk"          # find and read manga in the terminal
-kamui book "dune"              # ebooks, PDFs and novels
+kamui manga "berserk"          # find and read manga in your browser
+kamui book "dune"              # ebooks, PDFs and novels, then open one
 kamui music "pink floyd"       # search tracks, play, or start radio
 kamui stream "https://..."     # play a direct or supported platform URL
 kamui doctor                   # check or install playback tools
@@ -171,8 +173,8 @@ examples.
 | `kamui select <title>` | Choose a result, set quality/language, print its link |
 | `kamui search <title>` | Search reachable sources in parallel, no playback |
 | `kamui anime <title>` | Stream anime natively in `mpv` |
-| `kamui manga <title>` | Find manga and read it in your terminal |
-| `kamui book <title>` | Search ebooks, PDFs, and light/web novels |
+| `kamui manga <title>` | Find manga and read it in a local browser reader |
+| `kamui book <title>` | Search ebooks, PDFs, and light/web novels, then open a result |
 | `kamui music <query>` | Search music, play a track, or start a radio mix |
 | `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch/Dailymotion page |
 | `kamui sources` | List catalogue sources by section |
@@ -254,23 +256,41 @@ searches the anime link sources and prints browser links instead.
 
 `kamui manga "berserk"` searches the native providers (MangaDex, MangaPill,
 and MangaKatana) at the same time, ranks the matches, and lets you choose a
-title and chapter. Pages are downloaded and cached under Kamui's cache folder,
-and drawn directly in the terminal. Use the arrow keys or `h`/`l` to turn pages,
-`n`/`p` (or Up/Down) to change chapter, `g`/`G` for the first/last page, and
-`q` or Esc to quit. A failed provider never hides results from the others.
+title and chapter. It then starts a small local server on `127.0.0.1` and opens
+a browser reader with the full-resolution page images. The reader shows every
+chapter in a menu and lets you move through the whole manga with the arrow
+keys. Pages are cached under Kamui's cache folder, so going back is instant.
+
+The browser reader works in any terminal on Windows, Linux, and macOS. In the
+reader:
+
+| Key | Action |
+| --- | --- |
+| Left / Right, `h` / `l`, Space | Previous / next page, across chapters |
+| Up / Down, `n` / `p` | Previous / next chapter |
+| Home / End, `g` / `G` | First / last page of the chapter |
+| `m` | Toggle fit page and fit width |
+| `f` | Toggle fullscreen |
+| `q` or the Quit button | Stop the reader and return to the terminal |
 
 When output is piped or stdin is not a terminal, Kamui prints the search
 results as a table and exits without opening the reader. `--chapter 1` opens a
 chapter directly, `--provider mangapill` limits providers, and `--lang` sets the
 MangaDex chapter language (English by default, falling back to all languages
 when no English chapters exist). `--links` searches FMHY's manga and comic link
-sources instead of the native providers.
+sources and opens your chosen link in the browser.
+
+Add `--terminal` to draw pages inside the terminal instead of opening a browser.
+That is sharpest in Kitty, WezTerm, Ghostty, iTerm2, or a Sixel terminal;
+Windows Terminal and other basic terminals fall back to coarse half-block
+characters.
 
 ```sh
-kamui manga "berserk"                       # search and read interactively
+kamui manga "berserk"                       # open the browser reader
 kamui manga "one punch man" --provider mangapill
 kamui manga "vinland saga" --chapter 1      # open chapter 1 directly
 kamui manga "berserk" --lang ja             # MangaDex Japanese chapters
+kamui manga "berserk" --terminal            # draw pages inside the terminal
 kamui manga "berserk" --json                # print search results as JSON
 kamui manga "berserk" --links               # FMHY manga link sources
 ```
@@ -280,6 +300,7 @@ kamui manga "berserk" --links               # FMHY manga link sources
 | `--provider NAME` | `all`, `mangadex`, `mangapill`, or `katana` (aliases accepted) |
 | `--lang CODE` | Chapter language for MangaDex (default `en`) |
 | `--chapter SPEC` | Open a chapter directly by number, or `first` / `last` |
+| `--terminal` | Draw pages inside the terminal instead of the browser |
 | `--links` | Search FMHY manga/comic link sources instead |
 | `--limit N`, `--timeout 15s` | Result limit and per-provider search timeout |
 | `--json`, `--debug` | Print JSON results, or show provider timing and errors |
@@ -292,6 +313,10 @@ wiki's Ebooks, Public Domain, PDF Search, Light Novels and Web Novels sections
 (plus curated extras), skips readers, tools and tracking databases, and filters
 out metadata catalogues that only offer a buy link. It tolerates punctuation
 variants in titles (for example `F*ck` matching `fuck`).
+
+After printing the results, an interactive run lets you pick one and opens it
+in your default browser on Windows, Linux, or macOS. Piped runs and `--json`
+just print the results.
 
 ```sh
 kamui book "dune"
@@ -393,7 +418,7 @@ title
   │               └─ parallel HTML search ──► ranked, deduped links
   │
   ├─ manga providers (MangaDex API, MangaPill, MangaKatana)
-  │        └─ cached page images ──► terminal reader (goimg)
+  │        └─ cached page images ──► local browser reader (or --terminal goimg)
   │
   └─ embed providers (VidSrc, 2Embed, VidLink)
            └─ yt-dlp resolution ──► mpv
@@ -446,7 +471,9 @@ manga search, try another title, `--provider`, or `--links`.
 
 Some providers or image hosts can be blocked on your network. Try
 `--provider mangapill` or `--provider katana`, or use `--links` to open a
-reader site in your browser instead.
+reader site in your browser instead. If Kamui could not open your browser
+automatically, copy the `manga reader:` URL from the terminal into any browser
+on the same machine while the command is running.
 
 **Playback fails**
 
@@ -460,17 +487,19 @@ Your network is rejecting the signed YouTube URL. Kamui already retries with a
 more compatible player client; if that also fails, set `KAMUI_PROXY` to a proxy
 you are allowed to use.
 
-**The poster or manga page looks wrong**
+**The poster or terminal manga page looks wrong**
 
-Image rendering depends on terminal color and character support. Kamui uses
-sixel, kitty, iTerm2, or a half-block fallback through
-[goimg](https://github.com/Sakshamcozykun/goimg). A truecolor terminal gives the
-best result.
+Image rendering depends on terminal color and character support. The default
+manga reader opens in your browser, so it does not depend on terminal graphics.
+The optional `--terminal` reader and movie posters use sixel, kitty, iTerm2, or
+a half-block fallback through [goimg](https://github.com/Sakshamcozykun/goimg).
+A truecolor terminal gives the best result.
 
 Windows Terminal uses the half-block renderer because it does not display sixel
-by default. If your terminal supports a native image protocol, set
-`GOIMG_PROTOCOL` to `sixel`, `kitty`, `iterm2`, or `halfblock` to override the
-choice. `NO_COLOR=1` disables the poster.
+by default. For readable `--terminal` manga pages, use a native graphics
+terminal such as WezTerm, Kitty, Ghostty, or iTerm2. If your terminal supports a
+native image protocol, set `GOIMG_PROTOCOL` to `sixel`, `kitty`, `iterm2`, or
+`halfblock` to override the choice. `NO_COLOR=1` disables the poster.
 
 **The first run is slow**
 

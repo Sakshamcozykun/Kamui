@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sakshamcozykun/kamui/internal/fmhy"
+	"github.com/sakshamcozykun/kamui/internal/picker"
 	"github.com/sakshamcozykun/kamui/internal/search"
 )
 
@@ -35,6 +37,10 @@ and light/web novel sources together in one search.
 It uses the wiki's Ebooks, PDF Search and Light Novels sections (plus curated
 extras), skips readers, tools and tracking databases, and filters out metadata
 catalogues that only offer a "buy" link.
+
+After printing the results, an interactive run lets you pick one and opens it
+in your default browser on Windows, Linux, or macOS. Piped runs and --json
+just print the results.
 
 Examples:
   kamui book "dune"
@@ -127,7 +133,50 @@ func runReadingSearch(label string, selectSources func([]fmhy.Source) []fmhy.Sou
 	}
 
 	printSearch(results)
+	offerReadingOpen(label, results)
 	return nil
+}
+
+// offerReadingOpen lets an interactive user choose one search result and open
+// it in their default browser. This is how book and manga --links results
+// become readable without extra copy/paste, while piped runs keep printing
+// the table and exiting.
+func offerReadingOpen(label string, results []search.Result) {
+	ui := picker.New(os.Stdin, os.Stdout)
+	if !ui.Interactive() {
+		return
+	}
+	labels := make([]string, len(results))
+	for i, r := range results {
+		title := clipText(r.Title, 72)
+		if title == "" {
+			title = hostOfURL(r.URL)
+		}
+		labels[i] = fmt.Sprintf("[%s] %s", r.Site, title)
+	}
+	header := fmt.Sprintf("choose a %s result to open in your browser", label)
+	idx, err := ui.Pick(labels, header, "result", 0)
+	if err != nil {
+		if !errors.Is(err, picker.ErrCancelled) {
+			fmt.Fprintf(os.Stderr, "kamui: %v\n", err)
+		}
+		return
+	}
+	chosen := results[idx]
+	if err := openBrowser(chosen.URL); err != nil {
+		fmt.Fprintf(os.Stderr, "could not open the browser automatically (%v)\n", err)
+		fmt.Fprintln(os.Stdout, chosen.URL)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "opened %s\n", chosen.URL)
+}
+
+func hostOfURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
 }
 
 var bookSearchPaths = []string{

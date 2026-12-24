@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kamui manga reader</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bar: #181b20;
+    --bg: #0f1114;
+    --line: #2c313a;
+    --text: #eef0f3;
+    --dim: #9aa2ae;
+    --accent: #7cc4fa;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+  }
+  .title {
+    font-weight: 650;
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 34vw;
+  }
+  .spacer { flex: 1 1 auto; }
+  .group { display: flex; align-items: center; gap: 6px; }
+  button, select {
+    background: #232831;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover { border-color: #4a5362; background: #2a303a; }
+  button:disabled { opacity: .38; cursor: default; }
+  select { max-width: 260px; }
+  #counter { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; min-width: 64px; text-align: center; }
+  main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 52px;
+    position: relative;
+  }
+  .edge {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--dim);
+    font-size: 34px;
+    line-height: 1;
+    height: 100%;
+    padding: 0;
+    user-select: none;
+  }
+  .edge:hover:not(:disabled) { background: rgba(255,255,255,.06); color: var(--text); border: 0; }
+  #view {
+    min-height: 0;
+    height: 100%;
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 10px 6px;
+    position: relative;
+  }
+  #view.fit-width { align-items: flex-start; }
+  #view.fit-width #page { width: 100%; max-width: 1100px; max-height: none; height: auto; }
+  #page {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: calc(var(--view-h, 80vh) - 20px);
+    margin: auto;
+    background: #fff;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, .45);
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  #page:not([src]) { display: none; }
+  #loading, #message {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(24, 27, 32, .94);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 14px;
+    max-width: min(520px, 80vw);
+    text-align: center;
+    z-index: 4;
+  }
+  #message.error { border-color: #7f3640; color: #ffd7dc; }
+  #loading[hidden], #message[hidden] { display: none; }
+  footer {
+    background: var(--bar);
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 12px;
+    padding: 6px 12px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .goodbye {
+    margin: auto;
+    padding: 32px;
+    text-align: center;
+    color: var(--dim);
+    font-size: 16px;
+  }
+  @media (max-width: 760px) {
+    .title { max-width: 100%; flex-basis: 100%; }
+    main { grid-template-columns: 36px minmax(0, 1fr) 36px; }
+    footer { display: none; }
+    select { max-width: 150px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title" id="manga-title">Kamui manga reader</div>
+  <div class="spacer"></div>
+  <div class="group">
+    <button id="prev-ch" title="Previous chapter (Up)">&#8249; Ch</button>
+    <select id="chapter-select" aria-label="Chapter"></select>
+    <button id="next-ch" title="Next chapter (Down)">Ch &#8250;</button>
+  </div>
+  <div class="group">
+    <span id="counter">0 / 0</span>
+    <button id="fit" title="Toggle fit page or fit width (m)">Fit page</button>
+    <button id="quit" title="Stop the reader (q)">Quit</button>
+  </div>
+</header>
+<main>
+  <button class="edge" id="prev-page" title="Previous page (Left)" aria-label="Previous page">&#8249;</button>
+  <div id="view" tabindex="0">
+    <img id="page" alt="" draggable="false">
+    <div id="loading" hidden>Loading...</div>
+    <div id="message" hidden></div>
+  </div>
+  <button class="edge" id="next-page" title="Next page (Right)" aria-label="Next page">&#8250;</button>
+</main>
+<footer>
+  Left / Right or click sides: turn page &#183; Up / Down or n / p: change chapter &#183;
+  Home / End: first / last page &#183; m: fit width &#183; f: fullscreen &#183; q: quit
+</footer>
+<script>
+(function () {
+  'use strict';
+
+  const els = {
+    title: document.getElementById('manga-title'),
+    select: document.getElementById('chapter-select'),
+    prevCh: document.getElementById('prev-ch'),
+    nextCh: document.getElementById('next-ch'),
+    prevPage: document.getElementById('prev-page'),
+    nextPage: document.getElementById('next-page'),
+    counter: document.getElementById('counter'),
+    fit: document.getElementById('fit'),
+    quit: document.getElementById('quit'),
+    view: document.getElementById('view'),
+    page: document.getElementById('page'),
+    loading: document.getElementById('loading'),
+    message: document.getElementById('message')
+  };
+
+  const state = {
+    chapters: [],
+    chapterIndex: 0,
+    pages: [],
+    pageIndex: 0,
+    fit: 'page',
+    busy: false
+  };
+
+  const chapterCache = new Map();
+  const preloaders = [];
+  let toastTimer = null;
+
+  function clamp(n, lo, hi) {
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  async function getJSON(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      const text = (await res.text()).trim();
+      throw new Error(text || ('HTTP ' + res.status));
+    }
+    return res.json();
+  }
+
+  function updateStageHeight() {
+    els.view.style.setProperty('--view-h', els.view.clientHeight + 'px');
+  }
+
+  function showLoading(text) {
+    els.loading.textContent = text || 'Loading...';
+    els.loading.hidden = false;
+  }
+
+  function hideLoading() {
+    els.loading.hidden = true;
+  }
+
+  function clearMessage() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    els.message.hidden = true;
+    els.message.classList.remove('error');
+  }
+
+  function showError(text) {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    els.message.textContent = text;
+    els.message.classList.add('error');
+    els.message.hidden = false;
+  }
+
+  function showToast(text) {
+    clearMessage();
+    els.message.textContent = text;
+    els.message.hidden = false;
+    toastTimer = setTimeout(clearMessage, 1800);
+  }
+
+  function updateControls() {
+    const totalCh = state.chapters.length;
+    const totalPages = state.pages.length;
+    els.counter.textContent = totalPages ? (state.pageIndex + 1) + ' / ' + totalPages : '0 / 0';
+    els.prevCh.disabled = state.busy || state.chapterIndex <= 0;
+    els.nextCh.disabled = state.busy || state.chapterIndex >= totalCh - 1;
+    els.prevPage.disabled = state.busy || (state.pageIndex <= 0 && state.chapterIndex <= 0);
+    els.nextPage.disabled = state.busy || (state.pageIndex >= totalPages - 1 && state.chapterIndex >= totalCh - 1);
+    els.fit.textContent = state.fit === 'width' ? 'Fit width' : 'Fit page';
+    els.fit.disabled = state.busy;
+  }
+
+  function applyFit() {
+    els.view.classList.toggle('fit-width', state.fit === 'width');
+    try { localStorage.setItem('kamui.fit', state.fit); } catch (e) {}
+    updateStageHeight();
+    updateControls();
+  }
+
+  function toggleFit() {
+    state.fit = state.fit === 'page' ? 'width' : 'page';
+    applyFit();
+  }
+
+  function preload(url) {
+    if (!url) return;
+    const image = new Image();
+    image.src = url;
+    preloaders.push(image);
+  }
+
+  function prefetchAround() {
+    preloaders.length = 0;
+    const total = state.pages.length;
+    for (let i = state.pageIndex + 1; i <= state.pageIndex + 2 && i < total; i++) {
+      preload(state.pages[i]);
+    }
+    if (state.pageIndex > 0) preload(state.pages[state.pageIndex - 1]);
+
+    if (state.pageIndex >= total - 2 && state.chapterIndex + 1 < state.chapters.length) {
+      const next = state.chapterIndex + 1;
+      fetchChapter(next).then(function (pages) {
+        if (pages.length) preload(pages[0]);
+      }).catch(function () {});
+    }
+  }
+
+  function showPage() {
+    if (!state.pages.length) return;
+    state.pageIndex = clamp(state.pageIndex, 0, state.pages.length - 1);
+    const url = state.pages[state.pageIndex];
+    clearMessage();
+    showLoading('Loading page...');
+    els.page.onload = function () {
+      hideLoading();
+      updateStageHeight();
+    };
+    els.page.onerror = function () {
+      hideLoading();
+      showError('Could not load this page. Use Left / Right to try another page.');
+    };
+    els.page.src = url;
+    els.page.alt = 'Page ' + (state.pageIndex + 1);
+    els.view.scrollTop = 0;
+    document.title = 'Page ' + (state.pageIndex + 1) + ' - ' + (state.chapters[state.chapterIndex] ? state.chapters[state.chapterIndex].label : 'Reader');
+    updateControls();
+    prefetchAround();
+  }
+
+  async function fetchChapter(index) {
+    if (chapterCache.has(index)) {
+      return chapterCache.get(index);
+    }
+    const data = await getJSON('/api/chapter/' + index + '/pages');
+    chapterCache.set(index, data.pages);
+    return data.pages;
+  }
+
+  async function goToChapter(index, atEnd) {
+    if (index < 0 || index >= state.chapters.length) return;
+    if (state.busy) return;
+    state.busy = true;
+    updateControls();
+    showLoading('Loading chapter...');
+    try {
+      const pages = await fetchChapter(index);
+      if (!pages.length) throw new Error('This chapter has no readable pages.');
+      state.chapterIndex = index;
+      state.pages = pages;
+      state.pageIndex = atEnd ? pages.length - 1 : 0;
+      els.select.value = String(index);
+      hideLoading();
+      showPage();
+    } catch (err) {
+      hideLoading();
+      els.select.value = String(state.chapterIndex);
+      showError('Could not load chapter: ' + err.message);
+    } finally {
+      state.busy = false;
+      updateControls();
+    }
+  }
+
+  function nextPage() {
+    if (state.busy) return;
+    if (state.pageIndex < state.pages.length - 1) {
+      state.pageIndex++;
+      showPage();
+    } else if (state.chapterIndex < state.chapters.length - 1) {
+      goToChapter(state.chapterIndex + 1, false);
+    } else {
+      showToast('End of the last chapter');
+    }
+  }
+
+  function prevPage() {
+    if (state.busy) return;
+    if (state.pageIndex > 0) {
+      state.pageIndex--;
+      showPage();
+    } else if (state.chapterIndex > 0) {
+      goToChapter(state.chapterIndex - 1, true);
+    } else {
+      showToast('Start of the first chapter');
+    }
+  }
+
+  function nextChapter() {
+    if (state.busy) return;
+    if (state.chapterIndex < state.chapters.length - 1) {
+      goToChapter(state.chapterIndex + 1, false);
+    } else {
+      showToast('Already at the last chapter');
+    }
+  }
+
+  function prevChapter() {
+    if (state.busy) return;
+    if (state.chapterIndex > 0) {
+      goToChapter(state.chapterIndex - 1, false);
+    } else {
+      showToast('Already at the first chapter');
+    }
+  }
+
+  function firstPage() {
+    if (state.busy || !state.pages.length) return;
+    state.pageIndex = 0;
+    showPage();
+  }
+
+  function lastPage() {
+    if (state.busy || !state.pages.length) return;
+    state.pageIndex = state.pages.length - 1;
+    showPage();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(function () {});
+    }
+  }
+
+  async function stopReader() {
+    try { await fetch('/close', { method: 'POST' }); } catch (e) {}
+    document.body.innerHTML = '<div class="goodbye">Reader stopped. You can close this tab.</div>';
+  }
+
+  function onKey(event) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target && target.tagName === 'SELECT' && event.key !== 'q' && event.key !== 'Q') return;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'PageDown':
+      case ' ':
+      case 'd':
+      case 'D':
+      case 'l':
+      case 'L':
+        event.preventDefault(); nextPage(); break;
+      case 'ArrowLeft':
+      case 'PageUp':
+      case 'Backspace':
+      case 'a':
+      case 'A':
+      case 'h':
+      case 'H':
+        event.preventDefault(); prevPage(); break;
+      case 'ArrowDown':
+      case 'n':
+      case 'N':
+      case ']':
+        event.preventDefault(); nextChapter(); break;
+      case 'ArrowUp':
+      case 'p':
+      case 'P':
+      case '[':
+        event.preventDefault(); prevChapter(); break;
+      case 'Home':
+      case 'g':
+        event.preventDefault(); firstPage(); break;
+      case 'End':
+      case 'G':
+        event.preventDefault(); lastPage(); break;
+      case 'm':
+      case 'M':
+        event.preventDefault(); toggleFit(); break;
+      case 'f':
+      case 'F':
+        event.preventDefault(); toggleFullscreen(); break;
+      case 'q':
+      case 'Q':
+        event.preventDefault(); stopReader(); break;
+    }
+  }
+
+  els.select.addEventListener('change', function () {
+    const index = parseInt(els.select.value, 10);
+    els.select.blur();
+    goToChapter(index, false);
+  });
+  els.prevCh.addEventListener('click', prevChapter);
+  els.nextCh.addEventListener('click', nextChapter);
+  els.prevPage.addEventListener('click', prevPage);
+  els.nextPage.addEventListener('click', nextPage);
+  els.fit.addEventListener('click', toggleFit);
+  els.quit.addEventListener('click', stopReader);
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('resize', updateStageHeight);
+
+  try {
+    const saved = localStorage.getItem('kamui.fit');
+    if (saved === 'width' || saved === 'page') state.fit = saved;
+  } catch (e) {}
+  applyFit();
+
+  async function init() {
+    try {
+      const info = await getJSON('/api/manga');
+      state.chapters = info.chapters || [];
+      state.chapterIndex = clamp(info.start || 0, 0, Math.max(0, state.chapters.length - 1));
+      els.title.textContent = info.title || 'Kamui manga reader';
+      document.title = (info.title || 'Manga') + ' - Kamui reader';
+      els.select.innerHTML = '';
+      state.chapters.forEach(function (chapter, index) {
+        const option = document.createElement('option');
+        option.value = String(index);
+        option.textContent = chapter.label;
+        els.select.appendChild(option);
+      });
+      els.select.value = String(state.chapterIndex);
+      if (!state.chapters.length) throw new Error('No chapters available.');
+      const pages = await fetchChapter(state.chapterIndex);
+      if (!pages.length) throw new Error('This chapter has no readable pages.');
+      state.pages = pages;
+      state.pageIndex = 0;
+      els.select.value = String(state.chapterIndex);
+      updateStageHeight();
+      showPage();
+    } catch (err) {
+      hideLoading();
+      showError('Could not start the reader: ' + err.message);
+    }
+  }
+  init();
+  els.view.focus();
+})();
+</script>
+</body>
+</html>

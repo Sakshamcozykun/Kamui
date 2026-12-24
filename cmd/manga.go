@@ -19,26 +19,34 @@ import (
 )
 
 var (
-	mangaJSON     bool
-	mangaProvider string
-	mangaLang     string
-	mangaChapter  string
-	mangaLinks    bool
-	mangaLimit    int
-	mangaTimeout  time.Duration
+	mangaJSON         bool
+	mangaProvider     string
+	mangaLang         string
+	mangaChapter      string
+	mangaLinks        bool
+	mangaTerminalMode bool
+	mangaLimit        int
+	mangaTimeout      time.Duration
 )
 
 var mangaCmd = &cobra.Command{
 	Use:     "manga [flags] <title>",
 	Aliases: []string{"mangas"},
-	Short:   "Find manga and read it in your terminal",
+	Short:   "Find manga and read it in your browser",
 	Long: `kamui manga searches MangaDex, MangaPill and MangaKatana, lets you pick a
-title and chapter, then draws the pages in your terminal. Use the arrow keys
-to turn pages, n/p to change chapter, and q to quit. Page images are cached
-under Kamui's cache folder so turning back is instant.
+title and chapter, then opens a fast local reader in your browser. Left/Right
+or h/l turn pages, Up/Down or n/p change chapter, Home/End jump to the first
+or last page, m toggles fit page/fit width, and q stops the reader. This works
+in any terminal on Windows, Linux, and macOS, and every chapter is available
+from the reader's chapter menu. Page images are cached under Kamui's cache
+folder so turning back is instant.
+
+Use --terminal to draw pages inside the terminal instead. That works best in
+Kitty, WezTerm, Ghostty, iTerm2, or a Sixel terminal; Windows Terminal and
+other basic terminals fall back to coarse half-block characters.
 
 When stdin or stdout is not a terminal (for example in a pipe or script),
-results are printed as a table and Kamui exits without opening the reader.
+results are printed as a table and Kamui exits without opening a reader.
 Use --json to print the search results as JSON.
 
 Use --links to search FMHY's manga and comic link sources instead.
@@ -47,6 +55,7 @@ Examples:
   kamui manga "berserk"
   kamui manga "one punch man" --provider mangapill
   kamui manga "vinland saga" --chapter 1
+  kamui manga "berserk" --terminal
   kamui manga "berserk" --json
   kamui manga "berserk" --links`,
 	Args: cobra.MinimumNArgs(1),
@@ -62,6 +71,7 @@ func init() {
 	mangaCmd.Flags().StringVar(&mangaChapter, "chapter", "", "open this chapter number instead of asking (e.g. 1)")
 	mangaCmd.Flags().BoolVar(&mangaJSON, "json", false, "print search results as JSON and exit")
 	mangaCmd.Flags().BoolVar(&mangaLinks, "links", false, "search FMHY manga and comic link sources instead")
+	mangaCmd.Flags().BoolVar(&mangaTerminalMode, "terminal", false, "draw pages inside the terminal instead of the browser reader")
 	mangaCmd.Flags().IntVar(&mangaLimit, "limit", 15, "maximum search results to show")
 	mangaCmd.Flags().DurationVar(&mangaTimeout, "timeout", 15*time.Second, "per-provider search timeout")
 
@@ -202,6 +212,9 @@ func runMangaCommand(query string) error {
 	}
 
 	store := newPageCache(mangaCacheDir())
+	if !mangaTerminalMode {
+		return runMangaBrowser(ctx, provider, chosen.Title, chapters, chapterIx, store)
+	}
 	session := newMangaSession(ui, os.Stdout, provider, chosen.Title, chapters, store)
 	if err := session.setChapter(ctx, chapterIx); err != nil {
 		return fmt.Errorf("load %s: %w", chapters[chapterIx].Label(), err)
