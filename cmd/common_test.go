@@ -84,7 +84,6 @@ func TestCategorySelectorsIncludeOtherLists(t *testing.T) {
 	}{
 		{"anime", animeSources(all)},
 		{"manga", mangaSources(all)},
-		{"novel", novelSources(all)},
 		{"book", bookSources(all)},
 	}
 	for _, tc := range tests {
@@ -96,19 +95,6 @@ func TestCategorySelectorsIncludeOtherLists(t *testing.T) {
 				t.Errorf("%s selector returned a wiki source: %q", tc.name, s.Name)
 			}
 		}
-	}
-}
-
-func TestPDFSourcesIncludeCataloguesButNotMetadataSites(t *testing.T) {
-	sources := []fmhy.Source{
-		{Name: "Library Genesis", URL: "https://libgen.li/", Path: []string{"Visual Media", "Ebooks"}, Order: 1},
-		{Name: "PDF Room", URL: "https://pdfroom.com/", Path: []string{"Visual Media", "PDF Search"}, Order: 2},
-		{Name: "Open Library", URL: "https://openlibrary.org/", Path: []string{"Visual Media", "Ebooks"}, Order: 3},
-		{Name: "Standard Ebooks", URL: "https://standardebooks.org/", Path: []string{"Visual Media", "Public Domain"}, Order: 4},
-	}
-	got := names(pdfSources(sources))
-	if !equalNames(got, []string{"Library Genesis", "PDF Room"}) {
-		t.Fatalf("pdfSources = %v, want full-text catalogues only", got)
 	}
 }
 
@@ -138,7 +124,10 @@ func TestCategorySelectors(t *testing.T) {
 		source("Ebooks"),
 		source("Ebooks", "Ebook Readers"),
 		source("Ebooks", "Calibre Libraries"),
+		source("Visual Media", "PDF Search"),
 		source("Special Interest", "Light Novels"),
+		source("Special Interest", "Web Novels"),
+		source("Special Interest", "Novel Readers"),
 		source("Audiobooks", "Streaming"),
 	}
 
@@ -149,8 +138,7 @@ func TestCategorySelectors(t *testing.T) {
 	}{
 		{"anime", animeSources(all), []string{"Anime Streaming"}},
 		{"manga", mangaSources(all), []string{"Comics", "Manga"}},
-		{"novel", novelSources(all), []string{"Light Novels"}},
-		{"book", bookSources(all), []string{"Ebooks", "Calibre Libraries"}},
+		{"book", bookSources(all), []string{"Ebooks", "Calibre Libraries", "PDF Search", "Light Novels", "Web Novels"}},
 	}
 	for _, tc := range tests {
 		if got := names(tc.got); !equalNames(got, tc.want) {

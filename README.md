@@ -1,6 +1,6 @@
 # Kamui
 
-**Media discovery and playback from your terminal.**
+**Movies, anime, manga and books from your terminal.**
 
 [![Go CI](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml/badge.svg)](https://github.com/sakshamcozykun/Kamui/actions/workflows/ci.yml)
 [![Go version](https://img.shields.io/github/go-mod/go-version/sakshamcozykun/Kamui)](https://github.com/sakshamcozykun/Kamui/blob/main/go.mod)
@@ -15,24 +15,26 @@ what it finds with `mpv` and `yt-dlp`. Its catalogue is adapted from the
 community-maintained [FMHY directory](https://fmhy.net), plus a small set of
 curated anime, manga, and book lists.
 
-## Why Kamui
+## Features
 
-- **One place for search and playback.** Go from a title to a browser link or a
-  playing video without opening five tabs.
-- **Movies play natively too.** `kamui play "Dune"` resolves the film and opens
-  it in `mpv`; if no stream can be prepared, it falls back to browser links.
-- **Know what actually works.** Sources are probed in parallel and cached, so
-  dead or blocked sites drop out before you waste time on them.
-- **Movie intelligence built in.** IMDb resolution, OMDb ratings, runtime,
-  genre, plot, and a poster rendered in the terminal.
-- **More than films.** Dedicated `anime`, `manga`, `book`, `pdf`, and `novel`
-  commands search only the sources that fit what you are looking for.
-- **Music without leaving the shell.** Search YouTube through `yt-dlp`, pick a
-  track, or start a similar-song radio queue.
+- **Movies.** `kamui play "Dune"` looks up the film, resolves a stream, and
+  plays it natively in `mpv`. `kamui "Dune"` prints metadata, ratings, runtime,
+  a terminal poster, and browser links.
+- **Anime.** `kamui anime "frieren"` picks a show, sub or dub, and episode, then
+  streams it in `mpv` with next-episode prefetch, chapter skipping, and resume.
+- **Manga.** `kamui manga "berserk"` searches MangaDex, MangaPill, and
+  MangaKatana, lets you pick a title and chapter, and draws the pages right in
+  your terminal.
+- **Books.** `kamui book "dune"` searches ebooks, public-domain and PDF
+  catalogues, and light/web novel sources in one command.
+- **Music and radio.** `kamui music "pink floyd"` searches YouTube, plays a
+  track, or queues a similar-song radio mix.
+- **Catalogue tools.** `kamui sources`, `kamui probe`, and `kamui search` list,
+  check, and search the live sources in parallel.
 - **No accounts, no server.** Everything runs locally. The only optional key is
-  a free OMDb key for richer metadata.
+  a free OMDb key for richer movie metadata.
 - **Built to be extended.** Small Go packages for the catalogue, probing,
-  search, metadata, resolvers, and playback.
+  search, manga providers, metadata, resolvers, and playback.
 
 ## Screenshots
 
@@ -97,9 +99,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 The setup script installs Kamui and asks which features you want. Movie search
 and browser links work without extra tools. Choosing terminal movie playback,
-YouTube streaming, or music/radio installs `mpv`, `yt-dlp`, and `ffmpeg` with
-`winget` only when needed. Open a new terminal afterwards. If `kamui` is not
-found, add `%USERPROFILE%\go\bin` to your user `PATH`.
+anime streaming, YouTube streaming, or music/radio installs `mpv`, `yt-dlp`,
+and `ffmpeg` with `winget` only when needed. Open a new terminal afterwards. If
+`kamui` is not found, add `%USERPROFILE%\go\bin` to your user `PATH`.
 
 ### Linux and macOS
 
@@ -114,8 +116,7 @@ sh scripts/setup.sh
 The script shows the same feature menu as Windows. It uses `apt`, `dnf`,
 `pacman`, or Homebrew to install playback tools only when you select a playback
 feature, and package installation may ask for administrator approval. Press
-Enter for movie search and browser links only, enter multiple choices such as
-`2,4`, or type `all`.
+Enter for movie search and browser links only, or type `all`.
 
 From the repository root you can also run:
 
@@ -142,9 +143,9 @@ kamui                          # show the command overview
 kamui "Dune"                   # metadata and browser links
 kamui play "Dune"              # resolve and play in mpv
 kamui select "Dune"            # choose a source and print its link
-kamui anime "frieren"          # anime sources only
-kamui manga "berserk"          # manga and comic sources only
-kamui book "dune"              # ebook sources
+kamui anime "frieren"          # stream anime in mpv
+kamui manga "berserk"          # find and read manga in the terminal
+kamui book "dune"              # ebooks, PDFs and novels
 kamui music "pink floyd"       # search tracks, play, or start radio
 kamui stream "https://..."     # play a direct or supported platform URL
 kamui doctor                   # check or install playback tools
@@ -169,11 +170,9 @@ examples.
 | `kamui play <title>` | Resolve the movie and play it in `mpv`, falling back to browser links |
 | `kamui select <title>` | Choose a result, set quality/language, print its link |
 | `kamui search <title>` | Search reachable sources in parallel, no playback |
-| `kamui anime <title>` | Search anime streaming sources only |
-| `kamui manga <title>` | Search manga and comic reading sources only |
-| `kamui book <title>` | Search ebook libraries and public-domain sources |
-| `kamui pdf <title>` | Search PDF and full-text ebook catalogues |
-| `kamui novel <title>` | Search light novel and web novel sources |
+| `kamui anime <title>` | Stream anime natively in `mpv` |
+| `kamui manga <title>` | Find manga and read it in your terminal |
+| `kamui book <title>` | Search ebooks, PDFs, and light/web novels |
 | `kamui music <query>` | Search music, play a track, or start a radio mix |
 | `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch/Dailymotion page |
 | `kamui sources` | List catalogue sources by section |
@@ -189,17 +188,17 @@ examples.
 
 | Flag | Commands | Purpose |
 | --- | --- | --- |
-| `--max N` | `play`, `search`, `sources`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Use only the first N catalogue sources |
-| `--workers N` | `play`, `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Parallel workers |
-| `--timeout 5s` | `play`, `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Per-site timeout |
+| `--max N` | `play`, `search`, `sources`, `probe`, `anime`, `manga`, `book` | Use only the first N catalogue sources |
+| `--workers N` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Parallel workers |
+| `--timeout 5s` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Per-site timeout |
 | `--pick` | `play` | Show a list and choose a result |
 | `--section <text>` | `search`, `sources`, `probe` | Filter by catalogue section |
 | `--starred` | `sources` | Show hand-picked sources only |
-| `--refresh` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Re-probe sites or ignore cached results |
-| `--limit N` | `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Maximum results to show |
-| `--json` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Print raw JSON instead of a table |
+| `--refresh` | `search`, `probe`, `anime`, `manga`, `book` | Re-probe sites or ignore cached results |
+| `--limit N` | `search`, `anime`, `manga`, `book` | Maximum results to show |
+| `--json` | `search`, `probe`, `anime`, `manga`, `book` | Print raw JSON instead of a table |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
-| `--debug` | `play`, `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Show what each site did |
+| `--debug` | `play`, `search`, `anime`, `manga`, `book` | Show what each site did |
 
 ### Movies
 
@@ -251,6 +250,56 @@ the fallback search. If miruro.cx is down, has no match, or no stream host will
 serve the episode (every mirror is dead or the site rejects the request), Kamui
 searches the anime link sources and prints browser links instead.
 
+### Manga
+
+`kamui manga "berserk"` searches the native providers (MangaDex, MangaPill,
+and MangaKatana) at the same time, ranks the matches, and lets you choose a
+title and chapter. Pages are downloaded and cached under Kamui's cache folder,
+and drawn directly in the terminal. Use the arrow keys or `h`/`l` to turn pages,
+`n`/`p` (or Up/Down) to change chapter, `g`/`G` for the first/last page, and
+`q` or Esc to quit. A failed provider never hides results from the others.
+
+When output is piped or stdin is not a terminal, Kamui prints the search
+results as a table and exits without opening the reader. `--chapter 1` opens a
+chapter directly, `--provider mangapill` limits providers, and `--lang` sets the
+MangaDex chapter language (English by default, falling back to all languages
+when no English chapters exist). `--links` searches FMHY's manga and comic link
+sources instead of the native providers.
+
+```sh
+kamui manga "berserk"                       # search and read interactively
+kamui manga "one punch man" --provider mangapill
+kamui manga "vinland saga" --chapter 1      # open chapter 1 directly
+kamui manga "berserk" --lang ja             # MangaDex Japanese chapters
+kamui manga "berserk" --json                # print search results as JSON
+kamui manga "berserk" --links               # FMHY manga link sources
+```
+
+| Flag | Purpose |
+| --- | --- |
+| `--provider NAME` | `all`, `mangadex`, `mangapill`, or `katana` (aliases accepted) |
+| `--lang CODE` | Chapter language for MangaDex (default `en`) |
+| `--chapter SPEC` | Open a chapter directly by number, or `first` / `last` |
+| `--links` | Search FMHY manga/comic link sources instead |
+| `--limit N`, `--timeout 15s` | Result limit and per-provider search timeout |
+| `--json`, `--debug` | Print JSON results, or show provider timing and errors |
+
+### Books
+
+`kamui book "dune"` searches ebook libraries, public-domain and PDF book
+catalogues, and light/web novel sources together in one command. It uses the
+wiki's Ebooks, Public Domain, PDF Search, Light Novels and Web Novels sections
+(plus curated extras), skips readers, tools and tracking databases, and filters
+out metadata catalogues that only offer a buy link. It tolerates punctuation
+variants in titles (for example `F*ck` matching `fuck`).
+
+```sh
+kamui book "dune"
+kamui book "the hobbit" --limit 10
+kamui book "overlord"
+kamui book "1984" --refresh
+```
+
 ## Source lists
 
 The main catalogue comes from the [FMHY wiki](https://github.com/fmhy/edit).
@@ -261,15 +310,17 @@ Kamui also bundles a small curated set from
 [Awesome Entertainment](https://github.com/OshekharO/awesome-entertainment).
 
 Those extras appear under `OTHER LISTS` in `kamui sources`, and the `anime`,
-`manga`, `book`, `pdf`, and `novel` commands always include them. Sites that
-are unreachable from your network are skipped by the reachability probe.
+`manga`, and `book` commands always include them. Sites that are unreachable
+from your network are skipped by the reachability probe.
 
-`kamui book` and `kamui pdf` use book-specific search URLs and tolerate
-punctuation variants in titles (for example `F*ck` matching `fuck`). `kamui pdf`
-restricts results to catalogues that can actually serve a file; metadata sites
-such as Open Library are filtered out because they often only offer a "buy"
-link. Availability still depends on the site, and results are links rather than
-guarantees that a particular file is downloadable.
+`kamui book` uses book-specific search URLs and restricts nothing by format:
+ebooks, public-domain libraries, PDF/full-text catalogues, and light/web novel
+sources are all searched. Availability still depends on the site, and results
+are links rather than guarantees that a particular file is downloadable.
+
+The native manga providers are separate from the FMHY catalogue and do not
+require probing. Each provider is a small Go HTTP client adapted from
+[Tanko](https://github.com/Alexandro521/Tanko)'s provider behaviour.
 
 ## Music and radio
 
@@ -324,6 +375,7 @@ per-user config file with owner-only permissions.
 | --- | --- |
 | Config and watchlist | User config directory: `%APPDATA%\kamui` (Windows), `~/.config/kamui` or `$XDG_CONFIG_HOME/kamui` (Linux), `~/Library/Application Support/kamui` (macOS) |
 | Wiki and probe cache | User cache directory: `%LOCALAPPDATA%\kamui` (Windows), `~/.cache/kamui` (Linux), `~/Library/Caches/kamui` (macOS) |
+| Manga page cache | `manga/` inside the user cache directory |
 | Probe cache lifetime | 12 hours, or until you pass `--refresh` |
 
 `kamui config` prints the exact config path on your machine.
@@ -339,6 +391,9 @@ title
   ├─ FMHY wiki + curated lists ──► source catalogue (cached, ETag-aware)
   │        └─ probe ──► alive / blocked / dead (cached 12 h)
   │               └─ parallel HTML search ──► ranked, deduped links
+  │
+  ├─ manga providers (MangaDex API, MangaPill, MangaKatana)
+  │        └─ cached page images ──► terminal reader (goimg)
   │
   └─ embed providers (VidSrc, 2Embed, VidLink)
            └─ yt-dlp resolution ──► mpv
@@ -358,11 +413,13 @@ extracted.
 
 | Path | Responsibility |
 | --- | --- |
-| `cmd/` | Cobra commands, prompts, and terminal output |
+| `cmd/` | Cobra commands, prompts, manga reader, and terminal output |
 | `internal/fmhy/` | Fetch, parse, and cache the FMHY wiki |
 | `internal/extras/` | Curated sources from lists outside FMHY |
 | `internal/probe/` | Source reachability checks and cache |
 | `internal/search/` | Parallel HTTP search, embedded JSON/form discovery, P-Stream adapters, ranking, dedupe |
+| `internal/anime/` | Native anime provider and episode playback helpers |
+| `internal/manga/` | Native manga providers (MangaDex, MangaPill, MangaKatana) |
 | `internal/imdb/` | IMDb suggestions, OMDb details, poster rendering |
 | `internal/adapter/` | Embed-provider adapters |
 | `internal/stream/` | URL resolvers (direct media, YouTube, Vimeo, Twitch, Dailymotion) |
@@ -381,8 +438,15 @@ Ensure `%USERPROFILE%\go\bin` (Windows) or `$HOME/.local/bin` / `$HOME/go/bin`
 
 Many sites render results with JavaScript, and sites change often. Try
 `kamui probe --refresh`, a different `--section`, or more sources with
-`kamui search --max 150 "title"`. Category commands such as `kamui manga` skip
-sites that are unreachable from your network.
+`kamui search --max 150 "title"`. Category commands such as `kamui manga --links`
+and `kamui book` skip sites that are unreachable from your network. For native
+manga search, try another title, `--provider`, or `--links`.
+
+**Manga pages fail to load**
+
+Some providers or image hosts can be blocked on your network. Try
+`--provider mangapill` or `--provider katana`, or use `--links` to open a
+reader site in your browser instead.
 
 **Playback fails**
 
@@ -396,9 +460,9 @@ Your network is rejecting the signed YouTube URL. Kamui already retries with a
 more compatible player client; if that also fails, set `KAMUI_PROXY` to a proxy
 you are allowed to use.
 
-**The poster looks wrong**
+**The poster or manga page looks wrong**
 
-Poster rendering depends on terminal color and character support. Kamui uses
+Image rendering depends on terminal color and character support. Kamui uses
 sixel, kitty, iTerm2, or a half-block fallback through
 [goimg](https://github.com/Sakshamcozykun/goimg). A truecolor terminal gives the
 best result.
@@ -423,14 +487,16 @@ go build ./...
 GitHub Actions runs tests and builds on Linux and Windows. Pushing a `v*` tag
 builds release binaries for Windows, Linux, and macOS (amd64 and arm64).
 
-Contributions are welcome. For a new source list, resolver, or output feature,
-open an issue first with the command you ran and the output you expected. Keep
-changes small, add tests for parsing or ranking logic, and run `go test ./...`
-before opening a pull request.
+Contributions are welcome. For a new source list, manga provider, resolver, or
+output feature, open an issue first with the command you ran and the output you
+expected. Keep changes small, add tests for parsing or ranking logic, and run
+`go test ./...` before opening a pull request.
 
 ## Acknowledgements
 
 - [FMHY](https://fmhy.net) for the community-maintained source catalogue
+- [Tanko](https://github.com/Alexandro521/Tanko) for the manga provider design
+  and endpoints
 - [EverythingMoe](https://everythingmoe.com/) and the awesome-list maintainers
   behind the curated extras
 - [mpv](https://mpv.io), [yt-dlp](https://github.com/yt-dlp/yt-dlp), and
@@ -447,4 +513,4 @@ to you.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

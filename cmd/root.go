@@ -34,10 +34,8 @@ Subcommands:
   probe     check which sources are reachable
   search    search every live site in parallel (no playback)
   anime     watch anime in mpv, or search anime links
-  manga     search manga and comic sources
-  book      search ebook sources
-  pdf       search PDF and full-text ebook catalogues
-  novel     search light novel and web novel sources
+  manga     find manga and read it in your terminal
+  book      search ebooks, PDFs and novels
   play      resolve a movie and play it in mpv
   stream    resolve a supported media URL and play it in mpv
 `,
@@ -107,7 +105,7 @@ func execute(args []string) error {
 }
 
 func closeCommand(input string) (string, bool) {
-	commands := []string{"play", "select", "search", "anime", "manga", "book", "pdf", "novel", "sources", "probe", "stream", "music", "doctor", "config", "library", "poster"}
+	commands := []string{"play", "select", "search", "anime", "manga", "book", "sources", "probe", "stream", "music", "doctor", "config", "library", "poster"}
 	input = strings.ToLower(strings.TrimSpace(input))
 	best, bestDistance := "", 3
 	for _, candidate := range commands {
@@ -159,10 +157,8 @@ func printWelcome() {
   kamui select "movie title"       Search and choose a result
   kamui search "movie title"       Search live sites, no playback
   kamui anime "anime title"        Watch anime in mpv, or search anime links
-  kamui manga "manga title"        Search manga and comic sources
-  kamui book "book title"          Search ebook sources
-  kamui pdf "book title"           Search PDF/full-text book catalogues
-  kamui novel "novel title"        Search light/web novel sources
+  kamui manga "berserk"            Find and read manga in the terminal
+  kamui book "book title"          Search ebooks, PDFs and novels
   kamui sources                    List recommended sites
   kamui probe                      Check site health
   kamui doctor                     Check playback dependencies

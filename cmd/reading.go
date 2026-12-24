@@ -25,39 +25,21 @@ var (
 	readingJSON    bool
 )
 
-var mangaCmd = &cobra.Command{
-	Use:     "manga [flags] <title>",
-	Aliases: []string{"mangas"},
-	Short:   "Search manga and comic sources",
-	Long: `kamui manga searches only manga and comic reading sources.
-
-It uses the same search engine as "kamui search", restricted to the wiki's
-Manga and Comics sections. Results are deduplicated per provider.
-
-Examples:
-  kamui manga "berserk"
-  kamui manga "one punch man" --limit 10
-  kamui manga "vinland saga" --refresh`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runReadingSearch("manga", mangaSources, strings.Join(args, " "))
-	},
-}
-
 var bookCmd = &cobra.Command{
 	Use:     "book [flags] <title>",
 	Aliases: []string{"books"},
-	Short:   "Search ebook sources",
-	Long: `kamui book searches ebook libraries and public-domain/PDF book sources.
+	Short:   "Search ebooks, PDFs and novels",
+	Long: `kamui book searches ebook libraries, public-domain and PDF book catalogues,
+and light/web novel sources together in one search.
 
-It is restricted to the wiki's Ebooks and PDF Search sections and skips
-readers, tools and tracking databases. Metadata catalogues are omitted because
-they usually only offer a "buy" link. Use "kamui pdf" to search only sites that
-serve full-text PDFs and ebooks, or "kamui novel" for light/web novels.
+It uses the wiki's Ebooks, PDF Search and Light Novels sections (plus curated
+extras), skips readers, tools and tracking databases, and filters out metadata
+catalogues that only offer a "buy" link.
 
 Examples:
   kamui book "dune"
   kamui book "the hobbit" --limit 10
+  kamui book "overlord"
   kamui book "1984" --refresh`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -65,59 +47,18 @@ Examples:
 	},
 }
 
-var pdfCmd = &cobra.Command{
-	Use:     "pdf [flags] <title>",
-	Aliases: []string{"pdfs", "pdfsearch"},
-	Short:   "Search PDF and ebook catalogues",
-	Long: `kamui pdf searches sites that can serve a full-text PDF or ebook.
-
-It uses the wiki's PDF Search section plus known full-text catalogues, with
-search URLs and title matching tuned for book titles (including censored words
-such as "F*ck"). Metadata catalogues that only link to a store are excluded.
-
-Examples:
-  kamui pdf "the subtle art of not giving a fuck"
-  kamui pdf "dune" --limit 10
-  kamui pdf "1984" --refresh`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runReadingSearch("pdf", pdfSources, strings.Join(args, " "))
-	},
-}
-
-var novelCmd = &cobra.Command{
-	Use:     "novel [flags] <title>",
-	Aliases: []string{"novels", "lightnovel", "lightnovels"},
-	Short:   "Search light novel and web novel sources",
-	Long: `kamui novel searches only light novel and web novel reading sources.
-
-It uses the wiki's Light Novels section, which covers Japanese light novels,
-Chinese web novels and Korean web novels.
-
-Examples:
-  kamui novel "overlord"
-  kamui novel "rezero" --limit 10
-  kamui novel "shadow slave" --refresh`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runReadingSearch("novel", novelSources, strings.Join(args, " "))
-	},
-}
-
 func init() {
-	for _, cmd := range []*cobra.Command{mangaCmd, bookCmd, novelCmd, pdfCmd} {
-		rootCmd.AddCommand(cmd)
-		cmd.Flags().BoolVar(&readingRefresh, "refresh", false, "re-probe sites before searching")
-		cmd.Flags().IntVar(&readingWorkers, "workers", 16, "how many sites to search at once")
-		cmd.Flags().DurationVar(&readingTimeout, "timeout", 8*time.Second, "per-request timeout")
-		cmd.Flags().IntVar(&readingLimit, "limit", 25, "maximum results to show")
-		cmd.Flags().IntVar(&readingMax, "max", 80, "only use the first N wiki sources (other lists are always included; 0 = all)")
-		cmd.Flags().BoolVar(&readingDebug, "debug", false, "show what each site did")
-		cmd.Flags().BoolVar(&readingJSON, "json", false, "print raw JSON instead of a table")
-	}
+	rootCmd.AddCommand(bookCmd)
+	bookCmd.Flags().BoolVar(&readingRefresh, "refresh", false, "re-probe sites before searching")
+	bookCmd.Flags().IntVar(&readingWorkers, "workers", 16, "how many sites to search at once")
+	bookCmd.Flags().DurationVar(&readingTimeout, "timeout", 8*time.Second, "per-request timeout")
+	bookCmd.Flags().IntVar(&readingLimit, "limit", 25, "maximum results to show")
+	bookCmd.Flags().IntVar(&readingMax, "max", 80, "only use the first N wiki sources (other lists are always included; 0 = all)")
+	bookCmd.Flags().BoolVar(&readingDebug, "debug", false, "show what each site did")
+	bookCmd.Flags().BoolVar(&readingJSON, "json", false, "print raw JSON instead of a table")
 }
 
-// runReadingSearch is shared by the manga, book and novel commands.
+// runReadingSearch is shared by the book command and manga --links.
 func runReadingSearch(label string, selectSources func([]fmhy.Source) []fmhy.Source, query string) error {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -148,7 +89,7 @@ func runReadingSearch(label string, selectSources func([]fmhy.Source) []fmhy.Sou
 	cfg.Workers = readingWorkers
 	cfg.Timeout = readingTimeout
 	cfg.Limit = readingLimit
-	if label == "book" || label == "pdf" {
+	if label == "book" {
 		// Ebook and PDF catalogues use more varied search URLs than the
 		// streaming sites the generic engine was built for, and titles are
 		// often censored ("F*ck") or suffixed with format metadata.
