@@ -9,14 +9,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/sakshamcozykun/kamui/internal/adapter"
 	"github.com/sakshamcozykun/kamui/internal/imdb"
 	"github.com/sakshamcozykun/kamui/internal/library"
+	movieresolver "github.com/sakshamcozykun/kamui/internal/movie"
 	"github.com/sakshamcozykun/kamui/internal/player"
 	"github.com/sakshamcozykun/kamui/internal/search"
 )
@@ -24,13 +23,12 @@ import (
 // playCmd is the "play" subcommand.
 var playCmd = &cobra.Command{
 	Use:   "play [title]",
-	Short: "Search and play a title from available sources",
-	Long: `kamui play searches reachable sources and tries to play the result in mpv.
+	Short: "Search and play a title in mpv",
+	Long: `kamui play looks up a movie on IMDb, resolves a stream natively and
+plays it in mpv.
 
-If a TMDB/API key is configured, the title is first resolved to an IMDB ID,
-then embed providers (VidSrc, 2Embed, VidLink) are tried in parallel.
-
-If no key is configured, the IMDB suggestion API (no key required) is used.
+If the native resolver cannot prepare a stream, Kamui falls back to searching
+live sources and trying yt-dlp extraction, then prints browser links.
 
 Examples:
   kamui play "toy story 4"
@@ -87,62 +85,33 @@ func playQuery(title string) error {
 
 	imdbID := movie.ID
 
-	// Step 2: try embed providers in parallel.
-	// Adapters implement the Adapter interface; each takes an IMDB ID and
-	// returns a stream URL (or an error if the site can't provide one).
-	adapters := []adapter.Adapter{
-		adapter.NewVidSrc(),
-		adapter.NewTwoEmbed(),
-		adapter.NewVidLink(),
-	}
-
-	fmt.Fprintf(os.Stderr, "trying %d providers for %s...\n", len(adapters), imdbID)
-
-	type result struct {
-		name string
-		url  string
-		err  error
-	}
-	resCh := make(chan result, len(adapters))
-
-	var wg sync.WaitGroup
-	for _, a := range adapters {
-		wg.Add(1)
-		go func(a adapter.Adapter) {
-			defer wg.Done()
-			providerCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			u, err := a.Extract(providerCtx, imdbID)
-			cancel()
-			resCh <- result{name: a.Name(), url: u, err: err}
-		}(a)
-	}
-
-	// Collect results as they arrive; play the first success.
-	go func() {
-		wg.Wait()
-		close(resCh)
-	}()
-
-	for r := range resCh {
-		if r.err != nil {
-			fmt.Fprintf(os.Stderr, "  %s: %v\n", r.name, r.err)
-			continue
+	// Step 2: resolve the movie to a stream and play it in mpv.
+	fmt.Fprintf(os.Stderr, "resolving %s (%d) in mpv...\n", movie.Title, movie.Year)
+	resolveCtx, cancelResolve := context.WithTimeout(context.Background(), 90*time.Second)
+	playback, resolveErr := movieresolver.Resolve(resolveCtx, movieresolver.Target{
+		IMDBID: imdbID,
+		Title:  movie.Title,
+		Year:   movie.Year,
+	})
+	cancelResolve()
+	if resolveErr == nil {
+		defer playback.Close()
+		playTitle := movie.Title
+		if movie.Year > 0 {
+			playTitle = fmt.Sprintf("%s (%d)", movie.Title, movie.Year)
 		}
-		fmt.Fprintf(os.Stderr, "  %s: found stream\n", r.name)
-
-		// Try to play the stream with mpv.
-		if err := player.Play(context.Background(), r.url, movie.Title); err != nil {
-			fmt.Fprintf(os.Stderr, "  playback failed: %v\n", err)
-			fmt.Fprintf(os.Stderr, "Browser link: %s\n", r.url)
-			// If this adapter failed, continue to the next one.
-			continue
+		fmt.Fprintf(os.Stderr, "playing: %s  [%s -> mpv]\n", playTitle, playback.Provider)
+		if err := player.Play(context.Background(), playback.URL, playTitle); err != nil {
+			fmt.Fprintf(os.Stderr, "playback failed: %v\n", err)
+		} else {
+			return nil
 		}
-		fmt.Fprintf(os.Stderr, "playing: %s (%d)\n", movie.Title, movie.Year)
-		return nil
+	} else {
+		fmt.Fprintf(os.Stderr, "native movie resolver failed: %v\n", resolveErr)
 	}
 
-	// Step 3: all adapters failed – fall back to generic search.
-	fmt.Fprintln(os.Stderr, "\nall providers failed; falling back to generic search...")
+	// Step 3: fall back to generic site search and yt-dlp extraction.
+	fmt.Fprintln(os.Stderr, "falling back to generic search...")
 
 	all, err := loadSources()
 	if err != nil {

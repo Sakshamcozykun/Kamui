@@ -38,7 +38,7 @@ Subcommands:
   book      search ebook sources
   pdf       search PDF and full-text ebook catalogues
   novel     search light novel and web novel sources
-  play      search and play a title
+  play      resolve a movie and play it in mpv
   stream    resolve a supported media URL and play it in mpv
 `,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -153,7 +153,7 @@ func printWelcome() {
   COMMANDS
   ──────────────────────────────────────────────────────────
   kamui "movie title"              Find a title and print browser links
-  kamui play "movie title"         Search and play a title
+  kamui play "movie title"         Resolve a movie and play it in mpv
   kamui stream <url>               Resolve a supported URL and play in mpv
   kamui music "artist - track"     Search and play music
   kamui select "movie title"       Search and choose a result

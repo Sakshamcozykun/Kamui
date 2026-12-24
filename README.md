@@ -19,6 +19,8 @@ curated anime, manga, and book lists.
 
 - **One place for search and playback.** Go from a title to a browser link or a
   playing video without opening five tabs.
+- **Movies play natively too.** `kamui play "Dune"` resolves the film and opens
+  it in `mpv`; if no stream can be prepared, it falls back to browser links.
 - **Know what actually works.** Sources are probed in parallel and cached, so
   dead or blocked sites drop out before you waste time on them.
 - **Movie intelligence built in.** IMDb resolution, OMDb ratings, runtime,
@@ -138,7 +140,7 @@ Linux distributions. The non-playback commands work either way.
 ```sh
 kamui                          # show the command overview
 kamui "Dune"                   # metadata and browser links
-kamui play "Dune"              # try to play in mpv
+kamui play "Dune"              # resolve and play in mpv
 kamui select "Dune"            # choose a source and print its link
 kamui anime "frieren"          # anime sources only
 kamui manga "berserk"          # manga and comic sources only
@@ -164,7 +166,7 @@ examples.
 | Command | What it does |
 | --- | --- |
 | `kamui <title>` | Look up metadata and print matching browser links |
-| `kamui play <title>` | Try to play in `mpv`, falling back to browser links |
+| `kamui play <title>` | Resolve the movie and play it in `mpv`, falling back to browser links |
 | `kamui select <title>` | Choose a result, set quality/language, print its link |
 | `kamui search <title>` | Search reachable sources in parallel, no playback |
 | `kamui anime <title>` | Search anime streaming sources only |
@@ -198,6 +200,19 @@ examples.
 | `--json` | `search`, `probe`, `anime`, `manga`, `book`, `pdf`, `novel` | Print raw JSON instead of a table |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
 | `--debug` | `play`, `search`, `anime`, `manga`, `book`, `pdf`, `novel` | Show what each site did |
+
+### Movies
+
+`kamui play "Dune"` looks up the film on IMDb, resolves a stream natively, and
+plays it in `mpv`. If the resolver cannot prepare a stream, Kamui searches the
+live catalogue sites, tries `yt-dlp`, and prints browser links when no direct
+stream can be extracted. The catalogue flags (`--max`, `--workers`, `--timeout`,
+`--pick`, `--debug`) apply to that fallback search.
+
+```sh
+kamui play "Dune"
+kamui play --pick "toy story"
+```
 
 ### Anime
 
