@@ -8,14 +8,6 @@
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/sakshamcozykun/Kamui/issues)
 
 <p align="center">
-  <a href="docs/demo/kamui-demo.mp4" title="Watch the full demo with sound">
-    <img src="docs/screenshots/demo.gif" alt="Kamui demo showing movie lookup, playback in mpv, music, anime, manga and books from the terminal" width="720">
-  </a>
-</p>
-
-[Watch the full 46 second demo with sound](docs/demo/kamui-demo.mp4)
-
-<p align="center">
   <a href="https://github.com/Sakshamcozykun/Kamui/releases/latest/download/kamui-windows-amd64-setup.exe">
     <img src="https://img.shields.io/badge/Download_for_Windows-Installer-2f81f7?style=for-the-badge&logo=windows&logoColor=white" alt="Download Kamui installer for Windows">
   </a>
@@ -23,6 +15,60 @@
     <img src="https://img.shields.io/badge/Download_for_Linux-.deb-2f81f7?style=for-the-badge&logo=linux&logoColor=white" alt="Download Kamui .deb package for Linux">
   </a>
 </p>
+
+## Screenshots
+
+### Command overview
+
+<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
+
+### Look up a movie
+
+`kamui "Dune"` resolves the title, lets you pick the right release, and prints
+metadata with a terminal poster.
+
+<img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
+
+### Play directly in your terminal
+
+`kamui play "howls moving castle"` looks up the film, resolves a stream, and
+plays it directly in `mpv`. If a direct stream cannot be prepared, Kamui falls
+back to browser links so you can pick another source yourself.
+
+<p align="center">
+  <img src="docs/screenshots/movie-terminal.png" alt="kamui play howls moving castle showing film details and a terminal poster in PowerShell" width="490">
+  <img src="docs/screenshots/movie-playing.png" alt="Howl's Moving Castle playing in mpv" width="410">
+</p>
+
+### Play music
+
+`kamui music "pink floyd"` searches YouTube, lists the best matches, and can
+play the selected track or queue a similar-song radio mix.
+
+<img src="docs/screenshots/music.png" alt="Kamui music search results for Pink Floyd" width="780">
+
+### Stream anime
+
+`kamui anime "naruto"` picks a show, sub or dub, and episode, then streams it
+natively in your terminal with English subtitles, auto-next, and resume.
+
+<p align="center">
+  <img src="docs/screenshots/anime-search.png" alt="Searching for Naruto in kamui anime in a Windows terminal" width="460">
+  <img src="docs/screenshots/anime-play.png" alt="Naruto episode 1 playing in mpv with English subtitles" width="460">
+</p>
+
+### Inspect the catalogue
+
+`kamui sources --starred` shows the hand-picked sites, grouped by section.
+
+<img src="docs/screenshots/sources.png" alt="Kamui listing starred sources by section" width="420">
+
+### Check your setup
+
+`kamui doctor` reports which playback tools are available and offers to install
+anything missing.
+
+<img src="docs/screenshots/doctor.png" alt="kamui doctor reporting mpv, yt-dlp and ffmpeg as installed" width="640">
 
 Kamui is a cross-platform Go CLI for finding things to watch and read, checking
 which sources still respond, looking up movie details and posters, and playing
@@ -157,60 +203,6 @@ install playback tools when you need movie, anime, or music playback.
   a free OMDb key for richer movie metadata.
 - **Built to be extended.** Small Go packages for the catalogue, probing,
   search, manga providers, metadata, resolvers, and playback.
-
-## Screenshots
-
-### Command overview
-
-<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
-
-### Look up a movie
-
-`kamui "Dune"` resolves the title, lets you pick the right release, and prints
-metadata with a terminal poster.
-
-<img src="docs/screenshots/movie.png" alt="Kamui showing Dune (2021) metadata and a terminal poster" width="660">
-
-### Play directly in your terminal
-
-`kamui play "howls moving castle"` looks up the film, resolves a stream, and
-plays it directly in `mpv`. If a direct stream cannot be prepared, Kamui falls
-back to browser links so you can pick another source yourself.
-
-<p align="center">
-  <img src="docs/screenshots/movie-terminal.png" alt="kamui play howls moving castle showing film details and a terminal poster in PowerShell" width="490">
-  <img src="docs/screenshots/movie-playing.png" alt="Howl's Moving Castle playing in mpv" width="410">
-</p>
-
-### Play music
-
-`kamui music "pink floyd"` searches YouTube, lists the best matches, and can
-play the selected track or queue a similar-song radio mix.
-
-<img src="docs/screenshots/music.png" alt="Kamui music search results for Pink Floyd" width="780">
-
-### Stream anime
-
-`kamui anime "naruto"` picks a show, sub or dub, and episode, then streams it
-natively in your terminal with English subtitles, auto-next, and resume.
-
-<p align="center">
-  <img src="docs/screenshots/anime-search.png" alt="Searching for Naruto in kamui anime in a Windows terminal" width="460">
-  <img src="docs/screenshots/anime-play.png" alt="Naruto episode 1 playing in mpv with English subtitles" width="460">
-</p>
-
-### Inspect the catalogue
-
-`kamui sources --starred` shows the hand-picked sites, grouped by section.
-
-<img src="docs/screenshots/sources.png" alt="Kamui listing starred sources by section" width="420">
-
-### Check your setup
-
-`kamui doctor` reports which playback tools are available and offers to install
-anything missing.
-
-<img src="docs/screenshots/doctor.png" alt="kamui doctor reporting mpv, yt-dlp and ffmpeg as installed" width="640">
 
 ## Commands
 
