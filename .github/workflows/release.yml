@@ -28,6 +28,17 @@ jobs:
               -ldflags "-X main.buildCommit=${GITHUB_SHA}" \
               -o "dist/kamui-${GOOS}-${GOARCH}${ext}" .
           done
+          mkdir -p dist/pkg
+          for target in "linux amd64" "linux arm64" "darwin amd64" "darwin arm64"; do
+            read -r GOOS GOARCH <<< "$target"
+            rm -rf dist/pkg && mkdir -p dist/pkg
+            cp "dist/kamui-${GOOS}-${GOARCH}" dist/pkg/kamui
+            tar -C dist/pkg -czf "dist/kamui-${GOOS}-${GOARCH}.tar.gz" kamui
+          done
+          rm -rf dist/pkg && mkdir -p dist/pkg
+          cp dist/kamui-windows-amd64.exe dist/pkg/kamui.exe
+          (cd dist/pkg && zip -q -r ../kamui-windows-amd64.zip kamui.exe)
+          rm -rf dist/pkg
           printf '%s\n' "${GITHUB_SHA}" > dist/version.txt
           (cd dist && sha256sum kamui-* > sha256sums.txt)
       - name: Publish tagged release

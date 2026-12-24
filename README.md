@@ -7,7 +7,13 @@
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4c8eda)](#install)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/sakshamcozykun/Kamui/issues)
 
-<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
+<p align="center">
+  <a href="docs/demo/kamui-demo.mp4" title="Watch the full demo with sound">
+    <img src="docs/screenshots/demo.gif" alt="Kamui demo showing movie lookup, playback in mpv, music, anime, manga and books from the terminal" width="720">
+  </a>
+</p>
+
+[Watch the full 46 second demo with sound](docs/demo/kamui-demo.mp4)
 
 Kamui is a cross-platform Go CLI for finding things to watch and read, checking
 which sources still respond, looking up movie details and posters, and playing
@@ -39,6 +45,10 @@ curated anime, manga, and book lists.
   search, manga providers, metadata, resolvers, and playback.
 
 ## Screenshots
+
+### Command overview
+
+<img src="docs/screenshots/welcome.png" alt="Kamui showing its command overview in a Windows terminal" width="720">
 
 ### Look up a movie
 
@@ -90,9 +100,54 @@ anything missing.
 
 ## Install
 
-Kamui needs Go 1.26 or newer.
+Kamui is a single binary for Windows, Linux, and macOS. You do not need Go to
+install it.
 
 ### Windows
+
+In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.ps1 | iex
+```
+
+Or with Scoop:
+
+```powershell
+scoop bucket add kamui https://github.com/Sakshamcozykun/scoop-kamui
+scoop install kamui
+```
+
+The installer downloads the latest release, checks its checksum, and adds
+`kamui` to your user `PATH`. Reopen PowerShell if `kamui` is not found.
+
+### Linux and macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.sh | sh
+```
+
+Or with Homebrew:
+
+```sh
+brew install Sakshamcozykun/kamui/kamui
+```
+
+The script installs to `~/.local/bin` by default. Add that folder to `PATH` if
+it is not already there.
+
+### Playback tools
+
+Searching, manga, and books work without extra tools. For movie, anime, and
+music playback, run `kamui doctor` to check for `mpv`, `yt-dlp`, and `ffmpeg`
+and install anything missing. The source setup scripts below can also install
+them for you.
+
+### From source
+
+Kamui needs Go 1.26 or newer to build from source.
+
+#### Windows
 
 Install Go from [go.dev/dl](https://go.dev/dl/), reopen PowerShell, then:
 
@@ -109,7 +164,7 @@ anime streaming, YouTube streaming, or music/radio installs `mpv`, `yt-dlp`,
 and `ffmpeg` with `winget` only when needed. Open a new terminal afterwards. If
 `kamui` is not found, add `%USERPROFILE%\go\bin` to your user `PATH`.
 
-### Linux and macOS
+#### Linux and macOS
 
 Install Go 1.26+ and your platform's package manager, then:
 
@@ -131,16 +186,6 @@ bash install.sh   # builds into $HOME/.local/bin and offers the same feature men
 ```
 
 Add `$HOME/.local/bin` to `PATH` if needed.
-
-### Go install
-
-```sh
-go install github.com/sakshamcozykun/kamui@latest
-```
-
-This installs the CLI only. Add `mpv`, `yt-dlp`, and `ffmpeg` separately for
-playback; `kamui doctor` can install them for you on Windows, macOS, and most
-Linux distributions. The non-playback commands work either way.
 
 ## Quick start
 
