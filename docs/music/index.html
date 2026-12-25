@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Music | Play music from your terminal</title>
+  <meta name="description" content="Use Kamui to search YouTube for a song or artist, play a track in mpv, or start a similar-song radio queue from your terminal.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/music/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Music | Play music from your terminal">
+  <meta property="og:description" content="Search YouTube, play a track in mpv, or start a similar-song radio queue from your terminal with Kamui.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/music/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/music.png">
+  <meta property="og:image:alt" content="Kamui music search results for Pink Floyd">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Music | Play music from your terminal">
+  <meta name="twitter:description" content="Search YouTube, play a track in mpv, or start a similar-song radio queue from your terminal with Kamui.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/music.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Music</h1>
+    <p class="tagline">Search a track, play it in mpv, or start a radio queue.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/">Movies</a></li>
+          <li><a href="../anime/">Anime</a></li>
+          <li><a href="../manga/">Manga</a></li>
+          <li><a href="../books/">Books</a></li>
+          <li><a href="../music/" aria-current="page">Music</a></li>
+          <li><a href="../install/">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Search for a song or artist</h3>
+        <pre><code>kamui music "pink floyd"</code></pre>
+        <p>Looks up tracks with <code>yt-dlp</code>, prints the top matches, and asks whether to play the selected track or start a similar-song radio queue.</p>
+
+        <h3>Play a YouTube link</h3>
+        <pre><code>kamui music "https://www.youtube.com/watch?v=..."</code></pre>
+        <p>Resolves a supported YouTube link and plays the audio in <code>mpv</code>.</p>
+
+        <h3>Check playback tools</h3>
+        <pre><code>kamui doctor</code></pre>
+        <p>Checks for <code>mpv</code>, <code>yt-dlp</code>, and <code>ffmpeg</code>, and offers to install anything missing.</p>
+
+        <p class="muted">Music playback needs <code>mpv</code> and <code>yt-dlp</code>. <code>ffmpeg</code> is recommended.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <figure>
+          <img src="../screenshots/music.png" alt="Kamui music search results for Pink Floyd in Windows Terminal" width="2170" height="560">
+          <figcaption><code>kamui music "pink floyd"</code></figcaption>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>

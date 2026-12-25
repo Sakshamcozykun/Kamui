@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Install | Install Kamui on Windows, Linux, or macOS</title>
+  <meta name="description" content="Install Kamui without Go using the Windows installer, Linux packages, or the one-line install scripts for Windows, Linux, and macOS.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/install/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Install | Install Kamui on Windows, Linux, or macOS">
+  <meta property="og:description" content="Install Kamui without Go using the Windows installer, Linux packages, or the one-line install scripts.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/install/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/welcome.png">
+  <meta property="og:image:alt" content="Kamui command overview in Windows Terminal">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Install | Install Kamui on Windows, Linux, or macOS">
+  <meta name="twitter:description" content="Install Kamui without Go using the Windows installer, Linux packages, or the one-line install scripts.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/welcome.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Install</h1>
+    <p class="tagline">Install Kamui on Windows, Linux, or macOS. No Go required.</p>
+    <p class="actions">
+      <a class="button" href="https://github.com/Sakshamcozykun/Kamui/releases/latest/download/kamui-windows-amd64-setup.exe">Download for Windows</a>
+      <a class="button secondary" href="https://github.com/Sakshamcozykun/Kamui/releases/latest/download/kamui-linux-amd64.deb">Download for Linux</a>
+    </p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/">Movies</a></li>
+          <li><a href="../anime/">Anime</a></li>
+          <li><a href="../manga/">Manga</a></li>
+          <li><a href="../books/">Books</a></li>
+          <li><a href="../music/">Music</a></li>
+          <li><a href="../install/" aria-current="page">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Windows (PowerShell)</h3>
+        <pre><code>irm https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.ps1 | iex</code></pre>
+        <p>Downloads the latest release, checks its checksum, and adds <code>kamui</code> to your PATH.</p>
+
+        <h3>Linux and macOS</h3>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.sh | sh</code></pre>
+        <p>Installs Kamui to <code>~/.local/bin</code>. Add that folder to your PATH if the terminal cannot find <code>kamui</code>.</p>
+
+        <h3>After installing</h3>
+        <pre><code>kamui
+kamui doctor</code></pre>
+        <p>Run <code>kamui</code> to see the command overview, or run <code>kamui doctor</code> to check and install playback tools.</p>
+
+        <p class="muted">Homebrew, Scoop, packages, and source builds are covered in the <a href="https://github.com/Sakshamcozykun/Kamui#install">README</a>.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <figure>
+          <img src="../screenshots/doctor.png" alt="kamui doctor reporting mpv, yt-dlp, and ffmpeg as installed" width="1554" height="444">
+          <figcaption><code>kamui doctor</code></figcaption>
+        </figure>
+
+        <figure class="shot-narrow">
+          <img src="../screenshots/welcome.png" alt="Kamui showing its command overview in Windows Terminal" width="1618" height="1402">
+          <figcaption>Running <code>kamui</code> with no arguments</figcaption>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>

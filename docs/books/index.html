@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Books | Find ebooks and PDFs from your terminal</title>
+  <meta name="description" content="Use Kamui to search ebooks, public-domain libraries, PDF catalogues, and light or web novels, then open a result in your browser.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/books/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Books | Find ebooks and PDFs from your terminal">
+  <meta property="og:description" content="Search ebooks, public-domain libraries, PDF catalogues, and light or web novels, then open a result in your browser with Kamui.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/books/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/book.png">
+  <meta property="og:image:alt" content="Kamui book search results for Dune in PowerShell">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Books | Find ebooks and PDFs from your terminal">
+  <meta name="twitter:description" content="Search ebooks, public-domain libraries, PDF catalogues, and light or web novels, then open a result in your browser with Kamui.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/book.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Books</h1>
+    <p class="tagline">Find ebooks, PDFs, and novels and open them in your browser.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/">Movies</a></li>
+          <li><a href="../anime/">Anime</a></li>
+          <li><a href="../manga/">Manga</a></li>
+          <li><a href="../books/" aria-current="page">Books</a></li>
+          <li><a href="../music/">Music</a></li>
+          <li><a href="../install/">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Search for a book</h3>
+        <pre><code>kamui book "dune"</code></pre>
+        <p>Searches ebook libraries, public-domain libraries, PDF catalogues, and light or web novel sources together, then lets you pick a result and opens it in your browser.</p>
+
+        <h3>Show more results</h3>
+        <pre><code>kamui book "the hobbit" --limit 10</code></pre>
+        <p>Sets how many search results Kamui shows.</p>
+
+        <h3>Refresh the source check</h3>
+        <pre><code>kamui book "1984" --refresh</code></pre>
+        <p>Ignores cached source checks and searches live sources again.</p>
+
+        <p class="muted">Results are links to third-party sites, so availability depends on each site. Run <code>kamui doctor</code> to see playback tools for other commands.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <figure>
+          <img src="../screenshots/book.png" alt="Kamui book search results for Dune in PowerShell" width="1280" height="320">
+          <figcaption><code>kamui book "dune" --limit 5</code></figcaption>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>

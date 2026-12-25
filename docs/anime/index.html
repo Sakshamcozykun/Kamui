@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Anime | Stream anime from your terminal</title>
+  <meta name="description" content="Use Kamui to search anime, pick a sub or dub episode, and stream it in mpv with English subtitles, auto-next, and resume on Windows, Linux, and macOS.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/anime/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Anime | Stream anime from your terminal">
+  <meta property="og:description" content="Search anime, pick a sub or dub episode, and stream it in mpv from your terminal with Kamui.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/anime/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/anime-play.png">
+  <meta property="og:image:alt" content="Naruto episode 1 playing in mpv with English subtitles">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Anime | Stream anime from your terminal">
+  <meta name="twitter:description" content="Search anime, pick a sub or dub episode, and stream it in mpv from your terminal with Kamui.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/anime-play.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Anime</h1>
+    <p class="tagline">Pick a show, choose an episode, and stream it in mpv.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/">Movies</a></li>
+          <li><a href="../anime/" aria-current="page">Anime</a></li>
+          <li><a href="../manga/">Manga</a></li>
+          <li><a href="../books/">Books</a></li>
+          <li><a href="../music/">Music</a></li>
+          <li><a href="../install/">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Stream a show</h3>
+        <pre><code>kamui anime "frieren"</code></pre>
+        <p>Searches miruro.cx and lets you pick the show, audio language, and episode, then streams it in <code>mpv</code> with English subtitles, next-episode prefetch, chapter skipping, and resume.</p>
+
+        <h3>Choose sub or dub</h3>
+        <pre><code>kamui anime "one piece" 1151 --dub
+kamui anime "frieren" 12-24 --sub</code></pre>
+        <p>Pass an episode or range. Use <code>--dub</code> for English audio or <code>--sub</code> for Japanese audio with English subtitles.</p>
+
+        <h3>List episodes</h3>
+        <pre><code>kamui anime "one piece" --list</code></pre>
+        <p>Prints episodes and audio options without starting playback.</p>
+
+        <h3>Print browser links</h3>
+        <pre><code>kamui anime "one piece" --links</code></pre>
+        <p>Searches anime link sources instead and prints links you can open yourself.</p>
+
+        <p class="muted">Playback needs <code>mpv</code>, <code>yt-dlp</code>, and <code>ffmpeg</code>. Run <code>kamui doctor</code> to check or install them.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <div class="shots">
+          <figure>
+            <img src="../screenshots/anime-search.png" alt="Searching for Naruto in kamui anime in Windows Terminal" width="1039" height="572">
+            <figcaption><code>kamui anime "naruto"</code></figcaption>
+          </figure>
+          <figure>
+            <img src="../screenshots/anime-play.png" alt="Naruto episode 1 playing in mpv with English subtitles" width="1039" height="547">
+            <figcaption>Playing in <code>mpv</code> with English subtitles</figcaption>
+          </figure>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>

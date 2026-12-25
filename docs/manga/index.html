@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Manga | Read manga from your terminal</title>
+  <meta name="description" content="Use Kamui to search MangaDex, MangaPill, and MangaKatana then read manga in a local browser reader on Windows, Linux, and macOS.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/manga/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Manga | Read manga from your terminal">
+  <meta property="og:description" content="Search MangaDex, MangaPill, and MangaKatana and read manga in a local browser reader with Kamui.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/manga/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/manga.png">
+  <meta property="og:image:alt" content="Kamui manga search results for Berserk in PowerShell">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Manga | Read manga from your terminal">
+  <meta name="twitter:description" content="Search MangaDex, MangaPill, and MangaKatana and read manga in a local browser reader with Kamui.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/manga.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Manga</h1>
+    <p class="tagline">Search manga and read it in a local browser reader.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/">Movies</a></li>
+          <li><a href="../anime/">Anime</a></li>
+          <li><a href="../manga/" aria-current="page">Manga</a></li>
+          <li><a href="../books/">Books</a></li>
+          <li><a href="../music/">Music</a></li>
+          <li><a href="../install/">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Read a manga</h3>
+        <pre><code>kamui manga "berserk"</code></pre>
+        <p>Searches MangaDex, MangaPill, and MangaKatana, lets you pick a title and chapter, and opens a local browser reader with full-resolution pages and arrow-key navigation.</p>
+
+        <h3>Pick a provider</h3>
+        <pre><code>kamui manga "one punch man" --provider mangapill</code></pre>
+        <p>Limits results to <code>mangadex</code>, <code>mangapill</code>, or <code>katana</code>.</p>
+
+        <h3>Open a chapter directly</h3>
+        <pre><code>kamui manga "vinland saga" --chapter 1</code></pre>
+        <p>Opens a chapter straight away in the browser reader.</p>
+
+        <h3>Draw pages in the terminal</h3>
+        <pre><code>kamui manga "berserk" --terminal</code></pre>
+        <p>Draws pages inside the terminal instead of opening a browser.</p>
+
+        <h3>Search link sources</h3>
+        <pre><code>kamui manga "berserk" --links</code></pre>
+        <p>Searches manga and comic link sources and opens a chosen link in your browser.</p>
+
+        <p class="muted">In the reader, Left and Right or Space move between pages, Up and Down move between chapters, and <code>q</code> quits.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <figure>
+          <img src="../screenshots/manga.png" alt="Kamui manga search results for Berserk in PowerShell" width="1280" height="320">
+          <figcaption><code>kamui manga "berserk" --limit 5</code></figcaption>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>

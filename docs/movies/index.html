@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui Movies | Play movies from your terminal</title>
+  <meta name="description" content="Use Kamui to look up movie details, ratings, runtime, and a terminal poster, then play films in mpv on Windows, Linux, and macOS.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/movies/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui Movies | Play movies from your terminal">
+  <meta property="og:description" content="Look up movie details and play films in mpv from your terminal with Kamui.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/movies/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/movie-terminal.png">
+  <meta property="og:image:alt" content="Kamui play showing film details and a terminal poster in PowerShell">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui Movies | Play movies from your terminal">
+  <meta name="twitter:description" content="Look up movie details and play films in mpv from your terminal with Kamui.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/movie-terminal.png">
+</head>
+<body>
+  <header>
+    <p class="crumbs"><a href="../">Kamui</a></p>
+    <h1>Movies</h1>
+    <p class="tagline">Look up a film and play it in your terminal.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="../movies/" aria-current="page">Movies</a></li>
+          <li><a href="../anime/">Anime</a></li>
+          <li><a href="../manga/">Manga</a></li>
+          <li><a href="../books/">Books</a></li>
+          <li><a href="../music/">Music</a></li>
+          <li><a href="../install/">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <main>
+      <section aria-labelledby="commands-title">
+        <h2 id="commands-title">Commands</h2>
+
+        <h3>Look up a film</h3>
+        <pre><code>kamui "Dune"</code></pre>
+        <p>Prints ratings, runtime, genre, plot, and a terminal poster, then lists matching browser links.</p>
+
+        <h3>Play a movie</h3>
+        <pre><code>kamui play "Dune"</code></pre>
+        <p>Resolves a stream and plays the film in <code>mpv</code>. If a direct stream cannot be prepared, Kamui falls back to browser links.</p>
+
+        <h3>Pick from the results</h3>
+        <pre><code>kamui play --pick "toy story"</code></pre>
+        <p>Shows a list of matches and lets you choose the release you want.</p>
+
+        <h3>Check playback tools</h3>
+        <pre><code>kamui doctor</code></pre>
+        <p>Checks for <code>mpv</code>, <code>yt-dlp</code>, and <code>ffmpeg</code>, and offers to install anything missing.</p>
+
+        <p class="muted">Movie ratings and posters use a free OMDb API key. Run <code>kamui poster</code> to set one.</p>
+      </section>
+
+      <section aria-labelledby="screenshots-title">
+        <h2 id="screenshots-title">Screenshots</h2>
+
+        <div class="shots">
+          <figure>
+            <img src="../screenshots/movie-terminal.png" alt="Kamui showing film details and a terminal poster in PowerShell" width="1476" height="712">
+            <figcaption><code>kamui play "howls moving castle"</code></figcaption>
+          </figure>
+          <figure>
+            <img src="../screenshots/movie-playing.png" alt="Howl's Moving Castle playing in mpv" width="1125" height="675">
+            <figcaption>Playing in <code>mpv</code></figcaption>
+          </figure>
+        </div>
+
+        <figure class="shot-narrow">
+          <img src="../screenshots/movie.png" alt="Kamui showing Dune (2021) details and a terminal poster" width="1618" height="2282">
+          <figcaption><code>kamui "Dune"</code></figcaption>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>
