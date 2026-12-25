@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamui | Movies, anime, manga and books from your terminal</title>
+  <meta name="description" content="Kamui is a free, open-source Go CLI for watching movies and anime, reading manga, finding books, and playing music from your terminal on Windows, Linux, and macOS.">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://sakshamcozykun.github.io/Kamui/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kamui">
+  <meta property="og:title" content="Kamui | Movies, anime, manga and books from your terminal">
+  <meta property="og:description" content="A free, open-source Go CLI for watching movies and anime, reading manga, finding books, and playing music from your terminal.">
+  <meta property="og:url" content="https://sakshamcozykun.github.io/Kamui/">
+  <meta property="og:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/movie-terminal.png">
+  <meta property="og:image:alt" content="Kamui showing movie details and a terminal poster in PowerShell">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Kamui | Movies, anime, manga and books from your terminal">
+  <meta name="twitter:description" content="A free, open-source Go CLI for movies, anime, manga, books and music in your terminal.">
+  <meta name="twitter:image" content="https://sakshamcozykun.github.io/Kamui/screenshots/movie-terminal.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Kamui",
+    "url": "https://sakshamcozykun.github.io/Kamui/",
+    "description": "A free, open-source Go CLI for watching movies and anime, reading manga, finding books, and playing music from your terminal on Windows, Linux, and macOS.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, Linux, macOS",
+    "inLanguage": "en",
+    "license": "https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE",
+    "codeRepository": "https://github.com/Sakshamcozykun/Kamui",
+    "downloadUrl": "https://github.com/Sakshamcozykun/Kamui/releases/latest",
+    "sameAs": [
+      "https://github.com/Sakshamcozykun/Kamui",
+      "https://pkg.go.dev/github.com/sakshamcozykun/kamui"
+    ],
+    "author": {
+      "@type": "Person",
+      "name": "Saksham Gupta",
+      "url": "https://github.com/Sakshamcozykun"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Kamui</h1>
+    <p class="tagline">Movies, anime, manga and books from your terminal.</p>
+    <p>Kamui is a free, open-source Go CLI for Windows, Linux, and macOS. It looks up a title, finds working sources, and plays movies, anime, and music with <code>mpv</code> and <code>yt-dlp</code>.</p>
+    <p class="actions">
+      <a class="button" href="https://github.com/Sakshamcozykun/Kamui/releases/latest/download/kamui-windows-amd64-setup.exe">Download for Windows</a>
+      <a class="button secondary" href="https://github.com/Sakshamcozykun/Kamui/releases/latest/download/kamui-linux-amd64.deb">Download for Linux</a>
+    </p>
+  </header>
+
+  <main>
+    <figure>
+      <img src="screenshots/movie-terminal.png" alt="Kamui showing film details and a terminal poster in PowerShell" width="1476" height="712">
+      <figcaption><code>kamui play "howls moving castle"</code></figcaption>
+    </figure>
+
+    <section aria-labelledby="install">
+      <h2 id="install">Install</h2>
+      <p>No Go required. The installer downloads the latest release, checks its checksum, and adds <code>kamui</code> to your PATH.</p>
+
+      <h3>Windows (PowerShell)</h3>
+      <pre><code>irm https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.ps1 | iex</code></pre>
+
+      <h3>Linux and macOS</h3>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.sh | sh</code></pre>
+
+      <p class="muted">Homebrew, Scoop, packages, and source builds are covered in the <a href="https://github.com/Sakshamcozykun/Kamui#install">README</a>.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>
+      <a href="https://github.com/Sakshamcozykun/Kamui">GitHub</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/README.md">Documentation</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/releases">Releases</a>
+      <span aria-hidden="true"> · </span>
+      <a href="https://github.com/Sakshamcozykun/Kamui/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+</body>
+</html>
