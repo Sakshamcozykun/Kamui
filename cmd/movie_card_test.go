@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -59,6 +61,25 @@ func TestPosterProtocolExplicitOverrideWins(t *testing.T) {
 	}
 	if cfg := posterConfig(); cfg.MaxWidth != 0 || cfg.MaxHeight != 0 {
 		t.Errorf("sixel bounds should stay unset, got %dx%d", cfg.MaxWidth, cfg.MaxHeight)
+	}
+}
+
+func TestIsSyncError(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"sync path error", &os.PathError{Op: "sync", Path: "/dev/stderr", Err: errors.New("The handle is invalid.")}, true},
+		{"wrapped sync error", fmt.Errorf("render: %w", &os.PathError{Op: "sync", Path: "/dev/stderr", Err: errors.New("invalid handle")}), true},
+		{"write path error", &os.PathError{Op: "write", Path: "/dev/stderr", Err: errors.New("broken pipe")}, false},
+		{"download error", errors.New("download poster: 404"), false},
+	}
+	for _, tc := range cases {
+		if got := isSyncError(tc.err); got != tc.want {
+			t.Errorf("%s: isSyncError() = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

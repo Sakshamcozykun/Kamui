@@ -100,7 +100,7 @@ func playQuery(title string) error {
 		if movie.Year > 0 {
 			playTitle = fmt.Sprintf("%s (%d)", movie.Title, movie.Year)
 		}
-		fmt.Fprintf(os.Stderr, "playing: %s  [%s -> mpv]\n", playTitle, playback.Provider)
+		fmt.Fprintf(os.Stderr, "playing: %s\n", playTitle)
 		if err := player.Play(context.Background(), playback.URL, playTitle); err != nil {
 			fmt.Fprintf(os.Stderr, "playback failed: %v\n", err)
 		} else {

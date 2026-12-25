@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -42,7 +43,20 @@ func printPoster(posterURL string) error {
 	}
 	fmt.Fprintln(os.Stderr, "Poster:")
 	player := goimg.New(posterConfig())
-	return player.ViewImage(posterURL)
+	err := player.ViewImage(posterURL)
+	if isSyncError(err) {
+		// The poster bytes were already written; flushing a terminal buffer is
+		// best-effort and can fail on Windows handles.
+		return nil
+	}
+	return err
+}
+
+// isSyncError reports whether err is only a failed os.File.Sync after output
+// was written. Some terminals reject FlushFileBuffers on Windows shells.
+func isSyncError(err error) bool {
+	var pathErr *os.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "sync"
 }
 
 func posterConfig() goimg.Config {
