@@ -65,25 +65,71 @@
     </p>
   </header>
 
-  <main>
-    <figure>
-      <img src="screenshots/movie-terminal.png" alt="Kamui showing film details and a terminal poster in PowerShell" width="1476" height="712">
-      <figcaption><code>kamui play "howls moving castle"</code></figcaption>
-    </figure>
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="side-index" aria-label="Page index">
+        <p>Index</p>
+        <ul>
+          <li><a href="#movies">Movies</a></li>
+          <li><a href="#anime">Anime</a></li>
+          <li><a href="#manga">Manga</a></li>
+          <li><a href="#books">Books</a></li>
+          <li><a href="#music">Music</a></li>
+          <li><a href="#install">Install</a></li>
+        </ul>
+      </nav>
+    </aside>
 
-    <section aria-labelledby="install">
-      <h2 id="install">Install</h2>
-      <p>No Go required. The installer downloads the latest release, checks its checksum, and adds <code>kamui</code> to your PATH.</p>
+    <main>
+      <section id="movies" aria-labelledby="movies-title">
+        <h2 id="movies-title">Movies</h2>
+        <p>Look up a film, pick the right release, check its rating and poster, then play it in <code>mpv</code>. If a direct stream cannot be resolved, Kamui falls back to browser links.</p>
+        <div class="shots">
+          <figure>
+            <img src="screenshots/movie-terminal.png" alt="Kamui showing film details and a terminal poster in PowerShell" width="1476" height="712">
+            <figcaption><code>kamui play "howls moving castle"</code></figcaption>
+          </figure>
+          <figure>
+            <img src="screenshots/movie-playing.png" alt="Howl's Moving Castle playing in mpv" width="1125" height="675">
+            <figcaption>Playing in <code>mpv</code></figcaption>
+          </figure>
+        </div>
+      </section>
 
-      <h3>Windows (PowerShell)</h3>
-      <pre><code>irm https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.ps1 | iex</code></pre>
+      <section id="anime" aria-labelledby="anime-title">
+        <h2 id="anime-title">Anime</h2>
+        <p><code>kamui anime "frieren"</code> picks a show, sub or dub, and episode, then streams it in <code>mpv</code> with English subtitles, auto-next, chapter skipping, and resume.</p>
+      </section>
 
-      <h3>Linux and macOS</h3>
-      <pre><code>curl -fsSL https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.sh | sh</code></pre>
+      <section id="manga" aria-labelledby="manga-title">
+        <h2 id="manga-title">Manga</h2>
+        <p><code>kamui manga "berserk"</code> searches MangaDex, MangaPill and MangaKatana, then opens a local browser reader with full-resolution pages and arrow-key navigation.</p>
+      </section>
 
-      <p class="muted">Homebrew, Scoop, packages, and source builds are covered in the <a href="https://github.com/Sakshamcozykun/Kamui#install">README</a>.</p>
-    </section>
-  </main>
+      <section id="books" aria-labelledby="books-title">
+        <h2 id="books-title">Books</h2>
+        <p><code>kamui book "dune"</code> searches ebooks, public-domain libraries, PDF catalogues and light or web novels, then opens a result in your browser.</p>
+      </section>
+
+      <section id="music" aria-labelledby="music-title">
+        <h2 id="music-title">Music</h2>
+        <p><code>kamui music "pink floyd"</code> searches YouTube, plays a track in <code>mpv</code>, or starts a similar-song radio queue.</p>
+      </section>
+
+      <section id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install</h2>
+        <p>No Go required. The installer downloads the latest release, checks its checksum, and adds <code>kamui</code> to your PATH.</p>
+
+        <h3>Windows (PowerShell)</h3>
+        <pre><code>irm https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.ps1 | iex</code></pre>
+
+        <h3>Linux and macOS</h3>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/Sakshamcozykun/Kamui/main/scripts/install.sh | sh</code></pre>
+
+        <p class="muted">Homebrew, Scoop, packages, and source builds are covered in the <a href="https://github.com/Sakshamcozykun/Kamui#install">README</a>.</p>
+      </section>
+    </main>
+  </div>
 
   <footer>
     <p>
