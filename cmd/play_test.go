@@ -217,15 +217,15 @@ func setupPlayCacheTest(t *testing.T, handler http.HandlerFunc) *time.Time {
 
 	oldNow := searchNow
 	oldLoader := loadVideoSources
-	oldMax, oldRefresh := playMax, playRefresh
+	oldMax, oldRefresh, oldDebug := playMax, playRefresh, playDebug
 	t.Cleanup(func() {
 		searchNow = oldNow
 		loadVideoSources = oldLoader
-		playMax, playRefresh = oldMax, oldRefresh
+		playMax, playRefresh, playDebug = oldMax, oldRefresh, oldDebug
 	})
 
 	searchNow = func() time.Time { return *now }
-	playMax, playRefresh = 0, false
+	playMax, playRefresh, playDebug = 0, false, false
 
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -352,5 +352,75 @@ func TestFallbackPlaySearchCachesAndRefreshes(t *testing.T) {
 	}
 	if got := searchHits.Load(); got != 2 {
 		t.Fatalf("searchHits after --refresh = %d, want 2", got)
+	}
+}
+
+func TestSelectBrowserLinksZeroResultReport(t *testing.T) {
+	// Fixture site returns 200 on "/" and 2 unmatched links on "/search".
+	missServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body><a href="/a">Unrelated A (2024)</a><a href="/b">Unrelated B (2024)</a></body></html>`)
+			return
+		}
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(missServer.Close)
+
+	_ = setupPlayCacheTest(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	})
+
+	// 160 sources get truncated to 150 by maxBrowserSearchSources; all 150 stay
+	// alive and parsed 2 links each = 300 results parsed, 0 matched filter.
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		sources := make([]fmhy.Source, 160)
+		for i := range sources {
+			sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: missServer.URL + "/", Order: i}
+		}
+		return sources, nil
+	}
+
+	movie := &imdb.Movie{Title: "Dune: Part Two", Year: 2024}
+	playMax = 0
+	stdout, stderr, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune: Part Two", movie)
+	})
+	if err == nil {
+		t.Fatal("expected error on zero browser links")
+	}
+	if stdout != "" {
+		t.Fatalf("stdout must stay empty on zero results, got %q", stdout)
+	}
+	for _, want := range []string{
+		`no browser links matched "Dune: Part Two" (2024)`,
+		"160 sources -> 150 selected -> 150 alive -> 150 searched",
+		"300 results parsed, 0 matched the title/year filter",
+		`try: kamui search --max 0 "Dune: Part Two"`,
+		`or:  kamui --debug "Dune: Part Two"`,
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q\ngot:\n%s", want, stderr)
+		}
+	}
+
+	// Custom --max 10 flag must be reflected in the suggested --debug command.
+	playMax = 10
+	stdoutCapped, stderrCapped, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune: Part Two", movie)
+	})
+	if err == nil {
+		t.Fatal("expected error on zero browser links with --max 10")
+	}
+	if stdoutCapped != "" {
+		t.Fatalf("stdout must stay empty on zero results with --max 10, got %q", stdoutCapped)
+	}
+	if !strings.Contains(stderrCapped, "160 sources -> 10 selected -> 10 alive -> 10 searched") ||
+		!strings.Contains(stderrCapped, "20 results parsed, 0 matched the title/year filter") ||
+		!strings.Contains(stderrCapped, `or:  kamui --max 10 --debug "Dune: Part Two"`) {
+		t.Errorf("capped zero-result report inaccurate:\n%s", stderrCapped)
 	}
 }

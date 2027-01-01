@@ -64,6 +64,39 @@ type Attempt struct {
 	Err     string
 }
 
+// Stats records per-stage counts for one search run so --debug output and
+// zero-result diagnostics share the same counters.
+type Stats struct {
+	Sources  int
+	Selected int
+	Alive    int
+	Searched int
+	Parsed   int
+	Matched  int
+	Filtered int
+}
+
+// Report bundles matched results with per-site attempts and stage counters.
+type Report struct {
+	Results  []Result
+	Attempts []Attempt
+	Stats    Stats
+}
+
+// SummarizeAttempts computes Searched, Parsed, and Matched counts from
+// per-site attempt records.
+func SummarizeAttempts(attempts []Attempt) Stats {
+	var stats Stats
+	for _, a := range attempts {
+		if a.Code > 0 || a.Via != "" || (a.Err == "" && a.Host != "") {
+			stats.Searched++
+		}
+		stats.Parsed += a.Anchors
+		stats.Matched += a.Matched
+	}
+	return stats
+}
+
 // Config controls the run.
 type Config struct {
 	Workers    int
@@ -229,6 +262,7 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 	if len(paths) == 0 {
 		paths = searchPaths
 	}
+	var best Attempt
 	for _, candidate := range candidateURLsWithPaths(base, query, paths) {
 		found, code, anchors, err := fetchAndMatch(ctx, client, candidate, base, tokens, source, cfg)
 		attempt.URL, attempt.Code, attempt.Anchors, attempt.Matched = candidate, code, anchors, len(found)
@@ -237,6 +271,7 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 			attempt.Via = "http"
 			return found, attempt
 		}
+		best = preferAttempt(best, attempt)
 	}
 
 	// The static search paths did not work. Many SPAs expose a different
@@ -247,10 +282,48 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 		attempt.Matched, attempt.Via, attempt.Code, attempt.Anchors, attempt.Err = len(found), via, code, links, ""
 		return found, attempt
 	}
+	if links > best.Anchors {
+		best.Anchors = links
+	}
+	if best.Code == 0 && code > 0 {
+		best.Code = code
+	}
+	if best.Err == "" && err != "" && best.Code == 0 {
+		best.Err = err
+	}
+	if best.Host != "" {
+		return nil, best
+	}
 	if attempt.Err == "" && err != "" {
 		attempt.Err = err
 	}
 	return nil, attempt
+}
+
+// preferAttempt keeps the most informative non-matching attempt so later 404 or
+// timeout paths do not overwrite an earlier 200 search page and its anchors.
+func preferAttempt(best, cur Attempt) Attempt {
+	if best.Host == "" {
+		return cur
+	}
+	if cur.Anchors != best.Anchors {
+		if cur.Anchors > best.Anchors {
+			return cur
+		}
+		return best
+	}
+	curOK := cur.Code >= 200 && cur.Code < 300
+	bestOK := best.Code >= 200 && best.Code < 300
+	if curOK != bestOK {
+		if curOK {
+			return cur
+		}
+		return best
+	}
+	if best.Code == 0 && cur.Code > 0 {
+		return cur
+	}
+	return best
 }
 
 // fallbackSearch runs after the generic search paths have all failed. It
@@ -259,8 +332,9 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 // is launched.
 func fallbackSearch(ctx context.Context, client *http.Client, base string, tokens []string, query string, source fmhy.Source, cfg Config) ([]Result, string, int, int, string) {
 	var (
-		lastCode int
-		lastErr  string
+		lastCode  int
+		lastErr   string
+		bestLinks int
 	)
 
 	body, code, err := getBody(ctx, client, base+"/", base, cfg)
@@ -279,20 +353,27 @@ func fallbackSearch(ctx context.Context, client *http.Client, base string, token
 				continue
 			}
 			lastCode = code
-			if out, links := matchHTML(string(page), root, tokens, source, cfg); len(out) > 0 {
+			out, links := matchHTML(string(page), root, tokens, source, cfg)
+			if links > bestLinks {
+				bestLinks = links
+			}
+			if len(out) > 0 {
 				return out, "discovered", code, links, ""
 			}
 		}
 	}
 
 	if out, ok, code, links := pstreamSearch(ctx, client, base, tokens, query, source, cfg); ok {
+		if links > bestLinks {
+			bestLinks = links
+		}
 		if len(out) > 0 {
 			return out, "pstream", code, links, ""
 		}
 		lastCode = code
 	}
 
-	return nil, "", lastCode, 0, lastErr
+	return nil, "", lastCode, bestLinks, lastErr
 }
 
 func fetchAndMatch(ctx context.Context, client *http.Client, target, base string, tokens []string, source fmhy.Source, cfg Config) ([]Result, int, int, string) {

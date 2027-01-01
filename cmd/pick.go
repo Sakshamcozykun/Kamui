@@ -64,9 +64,24 @@ func runSelect(title string) error {
 		searchSources = searchSources[:maxSearchSources]
 	}
 
-	alive, err := aliveSources(searchSources, false)
-	if err != nil {
-		return err
+	stats := search.Stats{
+		Sources:  len(all),
+		Selected: len(searchSources),
+	}
+	opts := zeroResultOptions{
+		Command: "pick",
+		Query:   title,
+		Lang:    pickLang,
+		Quality: pickQuality,
+	}
+
+	alive := probeAliveSources(searchSources, false)
+	stats.Alive = len(alive)
+	if len(alive) == 0 {
+		if stats.Sources > 0 || stats.Selected > 0 {
+			printZeroResultReport(os.Stderr, opts, stats)
+		}
+		return fmt.Errorf("no live sources found; run 'kamui probe --refresh' first")
 	}
 	fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
 
@@ -74,15 +89,21 @@ func runSelect(title string) error {
 	cfg.Workers = 12
 	cfg.Timeout = 8 * time.Second
 	cfg.Limit = 20
-	results, _ := search.Run(context.Background(), alive, title, cfg)
+	results, attempts := search.Run(context.Background(), alive, title, cfg)
 	if len(results) == 0 {
 		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
 		cfg.Timeout = 15 * time.Second
 		retryCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		results, _ = search.Run(retryCtx, searchSources, title, cfg)
+		results, attempts = search.Run(retryCtx, searchSources, title, cfg)
 		cancel()
 	}
+	attemptStats := search.SummarizeAttempts(attempts)
+	stats.Searched = attemptStats.Searched
+	stats.Parsed = attemptStats.Parsed
+	stats.Matched = attemptStats.Matched
+	stats.Filtered = len(results)
 	if len(results) == 0 {
+		printZeroResultReport(os.Stderr, opts, stats)
 		return fmt.Errorf("no results for %q", title)
 	}
 

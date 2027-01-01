@@ -401,7 +401,7 @@ func fallbackPlaySearch(searchTitle string) ([]search.Result, error) {
 		}
 	}
 
-	results, _, err := cachedVideoSearch(cachedSearchRequest{
+	report, err := cachedVideoSearch(cachedSearchRequest{
 		Command:   "play",
 		Query:     searchTitle,
 		Max:       playMax,
@@ -412,7 +412,29 @@ func fallbackPlaySearch(searchTitle string) ([]search.Result, error) {
 			fmt.Fprintf(os.Stderr, "searching %d live sites for %q...\n", len(alive), searchTitle)
 		},
 	})
-	return results, err
+	opts := zeroResultOptions{
+		Command:  "play",
+		Query:    searchTitle,
+		Max:      playMax,
+		Refresh:  playRefresh,
+		Debug:    playDebug,
+		Subtitle: playSubtitle,
+	}
+	if err != nil {
+		if report.Stats.Sources > 0 || report.Stats.Selected > 0 {
+			printZeroResultReport(os.Stderr, opts, report.Stats)
+		}
+		return nil, err
+	}
+	if playDebug && len(report.Results) > 0 {
+		printSearchDebug(os.Stderr, report.Stats, report.Attempts, false)
+	} else if playDebug {
+		printSearchAttempts(os.Stderr, report.Attempts)
+	}
+	if len(report.Results) == 0 {
+		printZeroResultReport(os.Stderr, opts, report.Stats)
+	}
+	return report.Results, nil
 }
 
 func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
@@ -430,7 +452,7 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 		}
 	}
 
-	results, _, err := cachedVideoSearch(cachedSearchRequest{
+	report, err := cachedVideoSearch(cachedSearchRequest{
 		Command:   "select",
 		Query:     searchTitle,
 		Max:       playMax,
@@ -444,18 +466,36 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 			fmt.Fprintf(os.Stderr, "Searching %d sites for %q...\n", len(sources), searchTitle)
 		},
 	})
+	opts := zeroResultOptions{
+		Command:    "select",
+		Query:      searchTitle,
+		Movie:      selectedMovie,
+		Max:        playMax,
+		Refresh:    playRefresh,
+		Debug:      playDebug,
+		PosterMode: posterModeFlag,
+	}
 	if err != nil {
+		if report.Stats.Sources > 0 || report.Stats.Selected > 0 {
+			printZeroResultReport(os.Stderr, opts, report.Stats)
+		}
 		return err
 	}
-	if len(results) == 0 {
+	if len(report.Results) == 0 {
+		if playDebug {
+			printSearchAttempts(os.Stderr, report.Attempts)
+		}
+		printZeroResultReport(os.Stderr, opts, report.Stats)
 		return fmt.Errorf("no results for %q", searchTitle)
 	}
 
+	results := report.Results
 	// Filter results to match the selected movie (year + title), then dedupe
 	// by host. This order matters: a site may have both Dune 1 and Dune 2 pages,
 	// and we want the Dune 1 page, not just the highest-scored one.
 	if selectedMovie != nil {
 		filtered, tolerant := filterByMovie(results, *selectedMovie)
+		report.Stats.Filtered = len(filtered)
 		if len(filtered) > 0 {
 			if tolerant {
 				fmt.Fprintf(os.Stderr, "No exact title and year match for %s (%d); using tolerant title/year matches.\n", selectedMovie.Title, selectedMovie.Year)
@@ -468,6 +508,10 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 		}
 	} else {
 		results = search.DedupeByHost(results)
+		report.Stats.Filtered = len(results)
+	}
+	if playDebug {
+		printSearchDebug(os.Stderr, report.Stats, report.Attempts, selectedMovie != nil)
 	}
 
 	// Show top 5 results from different providers.
