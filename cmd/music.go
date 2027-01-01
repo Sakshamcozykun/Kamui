@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,9 +15,11 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/sakshamcozykun/kamui/internal/player"
+	"github.com/sakshamcozykun/kamui/internal/watch"
 	"github.com/spf13/cobra"
 )
 
@@ -70,13 +73,7 @@ Keys during playback:
 					}
 				}
 			}
-			for i, t := range tracks {
-				artist := t.Artist
-				if artist == "" {
-					artist = "Artist not identified"
-				}
-				fmt.Fprintf(os.Stderr, "%d. %s — %s\n", i+1, t.Title, artist)
-			}
+			printTrackTable(os.Stderr, tracks)
 			fmt.Fprint(os.Stderr, "Choose track (1-5, or 0 to cancel): ")
 			line, _ := input.ReadString('\n')
 			choice, err := strconv.Atoi(strings.TrimSpace(line))
@@ -339,6 +336,47 @@ func trackLabel(t musicTrack) string {
 	return artist + " - " + title
 }
 
+// unknownTrackField marks a table value that yt-dlp did not report.
+const unknownTrackField = "—"
+
+// printTrackTable writes the numbered track chooser.
+func printTrackTable(out io.Writer, tracks []musicTrack) {
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "#\tDURATION\tTITLE\tCHANNEL")
+	for i, t := range tracks {
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\n", i+1, trackDuration(t.Duration), trackCell(t.Title, 64), trackCell(trackChannel(t), 32))
+	}
+	_ = w.Flush()
+}
+
+// trackDuration formats a length in seconds as m:ss or h:mm:ss. A missing or
+// zero length is unknown.
+func trackDuration(seconds float64) string {
+	if seconds < 1 {
+		return unknownTrackField
+	}
+	return watch.Clock(seconds)
+}
+
+// trackChannel names who published a track, without YouTube's " - Topic"
+// suffix. It is empty when yt-dlp named nobody.
+func trackChannel(t musicTrack) string {
+	for _, name := range []string{t.Channel, t.Uploader, t.Artist} {
+		if name = strings.TrimSpace(name); name != "" {
+			return strings.TrimSuffix(name, " - Topic")
+		}
+	}
+	return ""
+}
+
+// trackCell fits a value into a table cell and marks an empty one as unknown.
+func trackCell(value string, width int) string {
+	if value = clipText(value, width); value == "" {
+		return unknownTrackField
+	}
+	return value
+}
+
 // androidClientArgs asks yt-dlp to use YouTube's Android player client. It is
 // only a fallback: that client exposes fewer audio-only formats, but its media
 // URLs are accepted on networks where the default client's URLs get a 403.
@@ -448,12 +486,21 @@ func resolveRadioStreams(ctx context.Context, ytDLPPath string, tracks []musicTr
 }
 
 type musicTrack struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Artist   string `json:"artist"`
-	Uploader string `json:"uploader"`
-	Channel  string `json:"channel"`
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	URL        string           `json:"url"`
+	Artist     string           `json:"artist"`
+	Uploader   string           `json:"uploader"`
+	Channel    string           `json:"channel"`
+	Duration   float64          `json:"duration"`   // seconds; zero when unknown
+	ViewCount  float64          `json:"view_count"` // zero when unknown
+	Thumbnails []musicThumbnail `json:"thumbnails"`
+}
+
+type musicThumbnail struct {
+	URL    string  `json:"url"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 func searchTracks(parent context.Context, query, ytDLPPath string) ([]musicTrack, error) {
@@ -475,10 +522,16 @@ func searchTracks(parent context.Context, query, ytDLPPath string) ([]musicTrack
 		}
 		return nil, fmt.Errorf("music search failed: %w", err)
 	}
+	return parseMusicSearch(out)
+}
+
+// parseMusicSearch decodes yt-dlp's flat search JSON, keeping the first five
+// entries and filling in a missing artist from the uploader or channel.
+func parseMusicSearch(data []byte) ([]musicTrack, error) {
 	var found struct {
 		Entries []musicTrack `json:"entries"`
 	}
-	if err := json.Unmarshal(out, &found); err != nil {
+	if err := json.Unmarshal(data, &found); err != nil {
 		return nil, fmt.Errorf("parse yt-dlp music results: %w", err)
 	}
 	if len(found.Entries) > 5 {

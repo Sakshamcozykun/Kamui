@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sakshamcozykun/kamui/internal/library"
 	"github.com/spf13/cobra"
@@ -14,6 +16,23 @@ import (
 var libraryCmd = &cobra.Command{Use: "library", Short: "Manage your watchlist and search history"}
 
 var libraryPlaySubtitle string
+
+// libraryEntryJSON is one entry of the watchlist and history --json arrays.
+type libraryEntryJSON struct {
+	Title string `json:"title"`
+	Added string `json:"added"`
+}
+
+func printLibraryJSON(entries []library.Entry) error {
+	// Start from a non-nil slice so an empty list prints [] rather than null.
+	out := make([]libraryEntryJSON, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, libraryEntryJSON{Title: e.Title, Added: e.Added.UTC().Format(time.RFC3339)})
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
 
 func matchWatchlist(entries []library.Entry, query string) []library.Entry {
 	var matches []library.Entry
@@ -30,6 +49,7 @@ func init() {
 	rootCmd.AddCommand(libraryCmd)
 	for _, name := range []string{"watchlist", "history"} {
 		listName := name
+		var asJSON bool
 		listCmd := &cobra.Command{Use: listName, Short: "Show " + listName, RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := library.New()
 			if err != nil {
@@ -39,11 +59,15 @@ func init() {
 			if err != nil {
 				return err
 			}
+			if asJSON {
+				return printLibraryJSON(entries)
+			}
 			for i, e := range entries {
 				fmt.Printf("%d. %s\n", i+1, e.Title)
 			}
 			return nil
 		}}
+		listCmd.Flags().BoolVar(&asJSON, "json", false, "print raw JSON instead of a list")
 		libraryCmd.AddCommand(listCmd)
 	}
 

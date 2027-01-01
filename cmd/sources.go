@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -15,7 +16,16 @@ var (
 	sourcesSection string
 	sourcesStarred bool
 	sourcesMax     int
+	sourcesJSON    bool
 )
+
+// sourceJSON is one entry of the `kamui sources --json` array.
+type sourceJSON struct {
+	Section string `json:"section"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Starred bool   `json:"starred"`
+}
 
 var sourcesCmd = &cobra.Command{
 	Use:   "sources",
@@ -28,10 +38,11 @@ func init() {
 	sourcesCmd.Flags().StringVar(&sourcesSection, "section", "", "only show sections containing this text (case-insensitive)")
 	sourcesCmd.Flags().BoolVar(&sourcesStarred, "starred", false, "show highlighted sources only")
 	sourcesCmd.Flags().IntVar(&sourcesMax, "max", 0, "stop after N sources (0 = all)")
+	sourcesCmd.Flags().BoolVar(&sourcesJSON, "json", false, "print raw JSON instead of a table")
 }
 
 func runSources(cmd *cobra.Command, args []string) error {
-	all, err := loadSources()
+	all, err := loadVideoSources()
 	if err != nil {
 		return err
 	}
@@ -44,9 +55,32 @@ func runSources(cmd *cobra.Command, args []string) error {
 		sources = sources[:sourcesMax]
 	}
 
-	printSources(sources)
+	if sourcesJSON {
+		if err := printSourcesJSON(sources); err != nil {
+			return err
+		}
+	} else {
+		printSources(sources)
+	}
 	fmt.Fprintf(os.Stderr, "\n%d sources\n", len(sources))
 	return nil
+}
+
+// printSourcesJSON keeps the table's order. Sections use the catalogue's own
+// casing; upper case is only how the table styles its headings.
+func printSourcesJSON(sources []fmhy.Source) error {
+	out := make([]sourceJSON, 0, len(sources))
+	for _, s := range sources {
+		out = append(out, sourceJSON{
+			Section: strings.Join(s.Path, " / "),
+			Name:    s.Name,
+			URL:     s.URL,
+			Starred: s.Starred,
+		})
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
 }
 
 func printSources(sources []fmhy.Source) {

@@ -1,0 +1,70 @@
+{
+  "_type": "playlist",
+  "id": "night drive",
+  "title": "night drive",
+  "extractor": "youtube:search",
+  "extractor_key": "YoutubeSearch",
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "trackAAAAA1",
+      "url": "https://www.youtube.com/watch?v=trackAAAAA1",
+      "title": "Night Drive",
+      "duration": 213.0,
+      "view_count": 1500000,
+      "channel": "Example Band",
+      "uploader": "Example Band",
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/trackAAAAA1/hq720.jpg", "height": 202, "width": 360},
+        {"url": "https://i.ytimg.com/vi/trackAAAAA1/hq720.jpg", "height": 404, "width": 720}
+      ]
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "trackAAAAA2",
+      "url": "https://www.youtube.com/watch?v=trackAAAAA2",
+      "title": "Night Drive (1 Hour Mix)",
+      "duration": 3725,
+      "view_count": 98765.0,
+      "channel": null,
+      "uploader": "Mix Channel",
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/trackAAAAA2/hqdefault.jpg"}
+      ]
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "trackAAAAA3",
+      "url": "https://www.youtube.com/watch?v=trackAAAAA3",
+      "title": "Night Drive (Live)",
+      "duration": 0,
+      "view_count": 0,
+      "channel": "Example Band - Topic",
+      "uploader": "Example Band - Topic",
+      "thumbnails": []
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "trackAAAAA4",
+      "url": "https://www.youtube.com/watch?v=trackAAAAA4",
+      "title": "Night Drive (Cover)",
+      "duration": null,
+      "view_count": null,
+      "channel": null,
+      "uploader": null,
+      "thumbnails": null
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "trackAAAAA5",
+      "url": "https://www.youtube.com/watch?v=trackAAAAA5",
+      "title": "Night Drive (Demo)",
+      "channel": "Demo Tapes"
+    }
+  ]
+}
