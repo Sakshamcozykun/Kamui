@@ -242,7 +242,7 @@ install playback tools when you need movie, anime, or music playback.
 | `--starred` | `sources` | Show hand-picked sources only |
 | `--refresh` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Re-probe sites or ignore cached results |
 | `--limit N` | `search`, `anime`, `manga`, `book` | Maximum results to show |
-| `--json` | `search`, `probe`, `anime`, `manga`, `book` | Print raw JSON instead of a table |
+| `--json` | `search`, `sources`, `probe`, `anime`, `manga`, `book`, `library watchlist`, `library history` | Print raw JSON instead of a table or list |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
 | `--debug` | `play`, `search`, `anime`, `manga`, `book` | Show what each site did |
 
