@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/sakshamcozykun/kamui/internal/fmhy"
+	"github.com/sakshamcozykun/kamui/internal/probe"
+	"github.com/sakshamcozykun/kamui/internal/search"
 )
 
 func setupSearchTest(t *testing.T, handler http.HandlerFunc) (cacheRoot string, now *time.Time, server *httptest.Server) {
@@ -282,4 +284,203 @@ func TestSearchDoesNotCacheEmptyResults(t *testing.T) {
 	if got := searchHits.Load(); got < 2 {
 		t.Fatalf("empty results should not be cached; searchHits = %d", got)
 	}
+}
+
+func TestSelectVideoSourcesMaxAndStarredOrder(t *testing.T) {
+	all := make([]fmhy.Source, 220)
+	for i := range all {
+		all[i] = fmhy.Source{
+			Name:    fmt.Sprintf("Site-%03d", i),
+			URL:     fmt.Sprintf("https://site-%03d.example/", i),
+			Starred: i == 190 || i == 195,
+			Path:    []string{"Streaming"},
+			Order:   i,
+		}
+	}
+
+	gotAll := selectVideoSources(all, "", 0)
+	if len(gotAll) != 220 {
+		t.Fatalf("selectVideoSources(max=0) len = %d, want 220", len(gotAll))
+	}
+	if gotAll[0].Name != "Site-190" || gotAll[1].Name != "Site-195" {
+		t.Fatalf("starred sources were not ordered first: %+v", gotAll[:2])
+	}
+
+	gotCap := selectVideoSources(all, "", 50)
+	if len(gotCap) != 50 {
+		t.Fatalf("selectVideoSources(max=50) len = %d, want 50", len(gotCap))
+	}
+	if gotCap[0].Name != "Site-190" || gotCap[1].Name != "Site-195" {
+		t.Fatalf("capped selection should keep starred sources first: %+v", gotCap[:2])
+	}
+}
+
+func TestSearchWavesCoverageEarlyStopMaxAndBoundedSlowNetwork(t *testing.T) {
+	t.Run("searches beyond 150 sources and stops early on limit", func(t *testing.T) {
+		var lateHits, wave3Hits atomic.Int32
+		lateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/search" {
+				lateHits.Add(1)
+				fmt.Fprint(w, `<html><body><a href="/movie/dune">Dune (2021)</a></body></html>`)
+				return
+			}
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		}))
+		t.Cleanup(lateServer.Close)
+
+		wave3Server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/search" {
+				wave3Hits.Add(1)
+			}
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		}))
+		t.Cleanup(wave3Server.Close)
+
+		_, _, missServer := setupSearchTest(t, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		})
+
+		loadVideoSources = func() ([]fmhy.Source, error) {
+			sources := make([]fmhy.Source, 250)
+			for i := range sources {
+				u := missServer.URL + "/"
+				if i == 185 {
+					u = lateServer.URL + "/"
+				} else if i >= 200 {
+					u = wave3Server.URL + "/"
+				}
+				sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: u, Order: i}
+			}
+			return sources, nil
+		}
+
+		// With --max 0 (all) and limit 1, wave 2 searches index 185 (>150),
+		// finds 1 match, and stops before wave 3 (indexes 200..249).
+		searchLimit = 1
+		searchMax = 0
+		stdout, _, err := captureOutput(t, func() error {
+			return runSearch(nil, []string{"Dune"})
+		})
+		if err != nil {
+			t.Fatalf("runSearch(max=0) failed: %v", err)
+		}
+		if !strings.Contains(stdout, "Site-185") {
+			t.Fatalf("expected result from Site-185 (>150), got %q", stdout)
+		}
+		if lateHits.Load() != 1 {
+			t.Fatalf("lateHits = %d, want 1", lateHits.Load())
+		}
+		if wave3Hits.Load() != 0 {
+			t.Fatalf("wave3Hits = %d, want 0 (wave should stop early)", wave3Hits.Load())
+		}
+
+		// With --max 150, index 185 is excluded.
+		searchRefresh = true
+		searchMax = 150
+		if _, _, err := captureOutput(t, func() error {
+			return runSearch(nil, []string{"Dune"})
+		}); err == nil {
+			t.Fatal("expected no results when --max 150 excludes index 185")
+		}
+	})
+
+	t.Run("refresh preserves wave 1 probe entries when wave 2 probes missing hosts", func(t *testing.T) {
+		var host1Probes, host2Probes atomic.Int32
+		s1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "" {
+				host1Probes.Add(1)
+			}
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		}))
+		t.Cleanup(s1.Close)
+		s2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "" {
+				host2Probes.Add(1)
+			}
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		}))
+		t.Cleanup(s2.Close)
+
+		cacheRoot, _, _ := setupSearchTest(t, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+		})
+
+		s2URL := strings.Replace(s2.URL, "127.0.0.1", "localhost", 1) + "/"
+		sources := make([]fmhy.Source, 120)
+		for i := range sources {
+			u := s1.URL + "/"
+			if i >= 100 {
+				u = s2URL
+			}
+			sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: u, Order: i}
+		}
+
+		loadVideoSources = func() ([]fmhy.Source, error) {
+			return sources, nil
+		}
+
+		cfg := search.DefaultConfig()
+		cfg.Timeout = time.Second
+		_, _, err := videoWaveSearch(cachedSearchRequest{
+			Query:   "Nonexistent",
+			Refresh: true,
+			Config:  cfg,
+			Budget:  5 * time.Second,
+		})
+		if err != nil {
+			t.Fatalf("videoWaveSearch: %v", err)
+		}
+		if host1Probes.Load() == 0 || host2Probes.Load() == 0 {
+			t.Fatalf("expected both waves probed; host1=%d host2=%d", host1Probes.Load(), host2Probes.Load())
+		}
+
+		snap, err := probe.ReadSnapshot(filepath.Join(cacheRoot, "probe.json"))
+		if err != nil {
+			t.Fatalf("ReadSnapshot: %v", err)
+		}
+		seenHosts := make(map[string]bool, len(snap.Results))
+		for _, r := range snap.Results {
+			seenHosts[r.Source.Host()] = true
+		}
+		if !seenHosts["127.0.0.1"] || !seenHosts["localhost"] {
+			t.Fatalf("probe.json missing wave hosts after refresh: %v", seenHosts)
+		}
+	})
+
+	t.Run("worst-case runtime stays bounded on slow network", func(t *testing.T) {
+		_, _, _ = setupSearchTest(t, func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Second):
+				fmt.Fprint(w, `<html><body>slow</body></html>`)
+			}
+		})
+		slowURL := ""
+		if origSources, err := loadVideoSources(); err == nil && len(origSources) > 0 {
+			slowURL = origSources[0].URL
+		}
+		loadVideoSources = func() ([]fmhy.Source, error) {
+			sources := make([]fmhy.Source, 200)
+			for i := range sources {
+				sources[i] = fmhy.Source{Name: fmt.Sprintf("Slow-%03d", i), URL: slowURL, Order: i}
+			}
+			return sources, nil
+		}
+
+		cfg := search.DefaultConfig()
+		cfg.Workers = 8
+		cfg.Timeout = 5 * time.Second
+
+		start := time.Now()
+		_, _, _ = cachedVideoSearch(cachedSearchRequest{
+			Command: "search",
+			Query:   "Dune",
+			Config:  cfg,
+			Budget:  200 * time.Millisecond,
+		})
+		if elapsed := time.Since(start); elapsed >= time.Second {
+			t.Fatalf("cachedVideoSearch took %v on slow network, want < 1s", elapsed)
+		}
+	})
 }

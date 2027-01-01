@@ -215,7 +215,7 @@ func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	// Mirror play's flags on the root command so "kamui --max 20 toy story 4"
 	// works as well as "kamui play --max 20 toy story 4".
-	rootCmd.Flags().IntVar(&playMax, "max", 0, "only use the first N sources (0 = all)")
+	rootCmd.Flags().IntVar(&playMax, "max", 0, "maximum number of sources to search (0 = all)")
 	rootCmd.Flags().IntVar(&playWorkers, "workers", 12, "how many sites to search at once")
 	rootCmd.Flags().DurationVar(&playTimeout, "timeout", 8*time.Second, "per-site timeout")
 	rootCmd.Flags().BoolVar(&playPick, "pick", false, "show a list and ask which one to play")

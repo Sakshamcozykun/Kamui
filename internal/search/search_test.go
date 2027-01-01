@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sakshamcozykun/kamui/internal/fmhy"
 )
@@ -564,5 +566,192 @@ func TestTitleMatches(t *testing.T) {
 			t.Errorf("TitleMatches(%q, %q, loose=%v) = (%v, %v), want (%v, %v)",
 				tc.query, tc.title, tc.loose, match, strong, tc.wantMatch, tc.wantStrong)
 		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func makeTestSources(n int, starredIdx ...int) []fmhy.Source {
+	starred := make(map[int]bool, len(starredIdx))
+	for _, idx := range starredIdx {
+		starred[idx] = true
+	}
+	sources := make([]fmhy.Source, n)
+	for i := 0; i < n; i++ {
+		sources[i] = fmhy.Source{
+			Name:    fmt.Sprintf("Site-%03d", i),
+			URL:     fmt.Sprintf("https://site-%03d.example/", i),
+			Starred: starred[i],
+			Order:   i,
+		}
+	}
+	return sources
+}
+
+func newHTTPResponse(status int, body string) *http.Response {
+	recorder := httptest.NewRecorder()
+	recorder.WriteHeader(status)
+	_, _ = recorder.WriteString(body)
+	return recorder.Result()
+}
+
+func TestSelectSourcesAndBuildWaves(t *testing.T) {
+	sources := makeTestSources(250, 180, 5, 220)
+
+	all := SelectSources(sources, 0)
+	if len(all) != 250 {
+		t.Fatalf("SelectSources(all, 0) = %d, want 250", len(all))
+	}
+	if all[0].Name != "Site-005" || all[1].Name != "Site-180" || all[2].Name != "Site-220" {
+		t.Fatalf("starred order = [%s %s %s], want relative starred order", all[0].Name, all[1].Name, all[2].Name)
+	}
+	if all[3].Starred {
+		t.Fatalf("expected unstarred source at index 3, got %+v", all[3])
+	}
+
+	capped := SelectSources(sources, 10)
+	if len(capped) != 10 {
+		t.Fatalf("SelectSources(all, 10) = %d, want 10", len(capped))
+	}
+	if !capped[0].Starred || !capped[1].Starred || !capped[2].Starred {
+		t.Fatalf("capped selection did not prioritize starred sources: %+v", capped[:3])
+	}
+
+	waves := BuildWaves(all, 100)
+	if len(waves) != 4 {
+		t.Fatalf("BuildWaves = %d waves, want 4 (3 starred + 100 + 100 + 47)", len(waves))
+	}
+	wantSizes := []int{3, 100, 100, 47}
+	for i, want := range wantSizes {
+		if len(waves[i]) != want {
+			t.Errorf("wave[%d] len = %d, want %d", i, len(waves[i]), want)
+		}
+	}
+}
+
+func TestRunWavesSearchesBeyondFirst150Sources(t *testing.T) {
+	sources := makeTestSources(200)
+	var queried atomic.Int32
+
+	cfg := DefaultConfig()
+	cfg.Workers = 8
+	cfg.Timeout = time.Second
+	cfg.Limit = 5
+	cfg.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "site-185.example" && req.URL.Path == "/search" {
+			queried.Add(1)
+			return newHTTPResponse(200, `<html><body><a href="/movie/dune">Dune (2021)</a></body></html>`), nil
+		}
+		return newHTTPResponse(404, ""), nil
+	})
+
+	results, _ := RunWaves(context.Background(), sources, "Dune", cfg)
+	if len(results) != 1 || results[0].Site != "Site-185" {
+		t.Fatalf("RunWaves results = %+v, want match from Site-185 (>150)", results)
+	}
+	if queried.Load() != 1 {
+		t.Fatalf("Site-185 queried %d times, want 1", queried.Load())
+	}
+}
+
+func TestRunWavesStopsEarlyOnceLimitReached(t *testing.T) {
+	// Put 10 starred sources at indexes beyond 150, plus 200 unstarred sources.
+	sources := makeTestSources(210, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169)
+	var unstarredHits atomic.Int32
+
+	cfg := DefaultConfig()
+	cfg.Workers = 8
+	cfg.Timeout = time.Second
+	cfg.Limit = 5
+	cfg.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var idx int
+		if _, err := fmt.Sscanf(req.URL.Host, "site-%03d.example", &idx); err == nil {
+			if idx >= 160 && idx <= 169 {
+				if req.URL.Path == "/search" {
+					return newHTTPResponse(200, `<html><body><a href="/movie/dune">Dune (2021)</a></body></html>`), nil
+				}
+				return newHTTPResponse(404, ""), nil
+			}
+			unstarredHits.Add(1)
+		}
+		return newHTTPResponse(404, ""), nil
+	})
+
+	results, _ := RunWaves(context.Background(), sources, "Dune", cfg)
+	if len(results) != 5 {
+		t.Fatalf("got %d results, want 5", len(results))
+	}
+	if unstarredHits.Load() != 0 {
+		t.Fatalf("unstarred waves were hit %d times after starred wave already met limit", unstarredHits.Load())
+	}
+}
+
+func TestRunWavesRespectsDeadlineOnSlowNetwork(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(5 * time.Second):
+			fmt.Fprint(w, `<html><body>too late</body></html>`)
+		}
+	}))
+	defer slow.Close()
+
+	sources := make([]fmhy.Source, 200)
+	for i := range sources {
+		sources[i] = fmhy.Source{Name: fmt.Sprintf("Slow-%d", i), URL: slow.URL + "/", Order: i}
+	}
+
+	cfg := DefaultConfig()
+	cfg.Workers = 8
+	cfg.Timeout = 5 * time.Second
+	cfg.Limit = 5
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, _ = RunWaves(ctx, sources, "Dune", cfg)
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("RunWaves took %v on slow network, want < 1s", elapsed)
+	}
+}
+
+func TestRunWavesRespectsShouldStopCallback(t *testing.T) {
+	// Simulate 200 sources where wave 1 (starred 0..4) finds 5 matching hosts
+	// and ShouldStop stops before wave 2 runs.
+	sources := makeTestSources(200, 0, 1, 2, 3, 4)
+	var wave2Hits atomic.Int32
+
+	cfg := DefaultConfig()
+	cfg.Workers = 8
+	cfg.Timeout = time.Second
+	cfg.NoDedupe = true
+	cfg.ShouldStop = func(results []Result) bool {
+		return len(DedupeByHost(results)) >= 5
+	}
+	cfg.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var idx int
+		if _, err := fmt.Sscanf(req.URL.Host, "site-%03d.example", &idx); err == nil {
+			if idx < 5 && req.URL.Path == "/search" {
+				return newHTTPResponse(200, `<html><body><a href="/movie/dune">Dune (2021)</a></body></html>`), nil
+			}
+			if idx >= 5 {
+				wave2Hits.Add(1)
+			}
+		}
+		return newHTTPResponse(404, ""), nil
+	})
+
+	results, _ := RunWaves(context.Background(), sources, "Dune", cfg)
+	if len(DedupeByHost(results)) != 5 {
+		t.Fatalf("got %d distinct hosts, want 5", len(DedupeByHost(results)))
+	}
+	if wave2Hits.Load() != 0 {
+		t.Fatalf("wave 2 was hit %d times after ShouldStop returned true", wave2Hits.Load())
 	}
 }

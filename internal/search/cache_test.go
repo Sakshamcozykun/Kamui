@@ -103,6 +103,24 @@ func TestCacheScopeCatalogueAndCorruptEntries(t *testing.T) {
 		t.Fatal("unexpected hit across different --max scope")
 	}
 
+	// Movie filter state and year isolate select cache entries.
+	year1984 := CacheScope{Command: "select", NoDedupe: true, MovieFilter: true, MovieYear: 1984, Catalogue: "v1"}
+	if err := cache.Save(year1984, "Dune", results); err != nil {
+		t.Fatal(err)
+	}
+	year2021 := CacheScope{Command: "select", NoDedupe: true, MovieFilter: true, MovieYear: 2021, Catalogue: "v1"}
+	if _, _, ok := cache.Load(year2021, "Dune"); ok {
+		t.Fatal("unexpected cache hit across different movie years")
+	}
+	unfiltered := CacheScope{Command: "select", NoDedupe: true, MovieFilter: false, MovieYear: 0, Catalogue: "v1"}
+	if _, _, ok := cache.Load(unfiltered, "Dune"); ok {
+		t.Fatal("unexpected cache hit between filtered and unfiltered select")
+	}
+	zeroYear := CacheScope{Command: "select", NoDedupe: true, MovieFilter: true, MovieYear: 0, Catalogue: "v1"}
+	if _, _, ok := cache.Load(zeroYear, "Dune"); ok {
+		t.Fatal("unexpected cache hit between 1984 and zero movie year")
+	}
+
 	// Catalogue refresh stamp invalidates the entry.
 	updatedCatalogue := CacheScope{Command: "search", Section: "streaming", Limit: 25, Catalogue: "v2"}
 	if _, _, ok := cache.Load(updatedCatalogue, "dune"); ok {

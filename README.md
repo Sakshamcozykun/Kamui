@@ -232,7 +232,7 @@ install playback tools when you need movie, anime, or music playback.
 
 | Flag | Commands | Purpose |
 | --- | --- | --- |
-| `--max N` | `play`, `search`, `sources`, `probe`, `anime`, `manga`, `book` | Use only the first N catalogue sources |
+| `--max N` | `kamui <title>`, `play`, `select`, `search`, `sources`, `probe`, `anime`, `manga`, `book` | Search at most N sources (`0` = all) |
 | `--workers N` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Parallel workers |
 | `--timeout 5s` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Per-site timeout |
 | `--pick` | `play` | Show a list and choose a result |
@@ -543,9 +543,8 @@ Ensure `%USERPROFILE%\go\bin` (Windows) or `$HOME/.local/bin` / `$HOME/go/bin`
 
 **No results**
 
-Many sites render results with JavaScript, and sites change often. Try
-`kamui probe --refresh`, a different `--section`, or more sources with
-`kamui search --max 150 "title"`. Category commands such as `kamui manga --links`
+Many sites render results with JavaScript, and sites change often. Try `kamui probe --refresh`, a different `--section`, or more time with
+`kamui search --timeout 15s "title"` (all sources are searched in waves by default when `--max 0`). Category commands such as `kamui manga --links`
 and `kamui book` skip sites that are unreachable from your network. For native
 manga search, try another title, `--provider`, or `--links`.
 

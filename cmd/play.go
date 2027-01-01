@@ -45,7 +45,7 @@ Examples:
 
 func init() {
 	rootCmd.AddCommand(playCmd)
-	playCmd.Flags().IntVar(&playMax, "max", playMax, "only use the first N sources (0 = all)")
+	playCmd.Flags().IntVar(&playMax, "max", playMax, "maximum number of sources to search (0 = all)")
 	playCmd.Flags().IntVar(&playWorkers, "workers", playWorkers, "how many sites to search at once")
 	playCmd.Flags().DurationVar(&playTimeout, "timeout", playTimeout, "per-site timeout")
 	playCmd.Flags().BoolVar(&playPick, "pick", playPick, "show a list and ask which one to play")
@@ -387,10 +387,6 @@ func selectQuery(title string) error {
 }
 
 func fallbackPlaySearch(searchTitle string) ([]search.Result, error) {
-	// Search enough sources to find multiple providers. If we only check 20,
-	// we might find just one match. Checking 60–100 gives cross-provider
-	// diversity: Dune from Reelix, Dune from Chillflix, Dune from ArrowTV.
-	const maxPlaySources = 200
 	cfg := search.DefaultConfig()
 	cfg.Workers = 32
 	cfg.Timeout = 3 * time.Second
@@ -402,12 +398,11 @@ func fallbackPlaySearch(searchTitle string) ([]search.Result, error) {
 	}
 
 	results, _, err := cachedVideoSearch(cachedSearchRequest{
-		Command:   "play",
-		Query:     searchTitle,
-		Max:       playMax,
-		SourceCap: maxPlaySources,
-		Refresh:   playRefresh,
-		Config:    cfg,
+		Command: "play",
+		Query:   searchTitle,
+		Max:     playMax,
+		Refresh: playRefresh,
+		Config:  cfg,
 		OnSearch: func(_ []fmhy.Source, alive []fmhy.Source) {
 			fmt.Fprintf(os.Stderr, "searching %d live sites for %q...\n", len(alive), searchTitle)
 		},
@@ -417,12 +412,11 @@ func fallbackPlaySearch(searchTitle string) ([]search.Result, error) {
 
 func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 	fmt.Fprintf(os.Stderr, "Searching browser links for %q...\n", searchTitle)
-	// Search enough sources to find 5 results matching the exact movie.
-	const maxBrowserSearchSources = 150
+	const topResults = 5
 	cfg := search.DefaultConfig()
 	cfg.Workers = 24
 	cfg.Timeout = 3 * time.Second
-	cfg.Limit = 50      // get many results so filtering can find the right ones
+	cfg.Limit = 0       // filter by movie/year and host-dedupe after gathering across waves
 	cfg.NoDedupe = true // dedupe AFTER filtering by movie/year
 	cfg.OnProgress = func(done, total int) {
 		if done == total || done%5 == 0 {
@@ -430,13 +424,30 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 		}
 	}
 
+	var (
+		movieFilter bool
+		movieYear   int
+	)
+	if selectedMovie != nil {
+		movieFilter = true
+		movieYear = selectedMovie.Year
+	}
+
 	results, _, err := cachedVideoSearch(cachedSearchRequest{
-		Command:   "select",
-		Query:     searchTitle,
-		Max:       playMax,
-		SourceCap: maxBrowserSearchSources,
-		Refresh:   playRefresh,
-		Config:    cfg,
+		Command:     "select",
+		Query:       searchTitle,
+		Max:         playMax,
+		MovieFilter: movieFilter,
+		MovieYear:   movieYear,
+		Refresh:     playRefresh,
+		Config:      cfg,
+		ShouldStop: func(merged []search.Result) bool {
+			if selectedMovie != nil {
+				strict := filterMoviePass(merged, *selectedMovie, false)
+				return hasYearBearingResult(strict) && len(search.DedupeByHost(strict)) >= topResults
+			}
+			return len(search.DedupeByHost(merged)) >= topResults
+		},
 		OnLoading: func() {
 			fmt.Fprintln(os.Stderr, "Loading source catalogue...")
 		},
@@ -471,7 +482,6 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 	}
 
 	// Show top 5 results from different providers.
-	const topResults = 5
 	if len(results) > topResults {
 		results = results[:topResults]
 	}

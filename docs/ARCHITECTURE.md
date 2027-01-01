@@ -57,10 +57,10 @@ The callers configure the search differently:
 
 | Caller | Sources and cap | Workers | Per-request timeout | Result limit |
 | --- | --- | --- | --- | --- |
-| `kamui "title"` | video, first 150 | 24 | 3 s, retry 15 s | 50, then top 5 shown |
-| `kamui play` fallback | video, `--max`, then at most 200 | 32 | 3 s, retry 15 s | 10 |
-| `kamui search` | video, `--section` and `--max`, then at most 200 | `--workers` (32) | `--timeout` (8 s), retry 15 s | `--limit` (25) |
-| `kamui select` | video, first 200 | 12 | 8 s, retry 15 s | 20 |
+| `kamui "title"` | video, `--max` (`0` = all), starred then waves of 100 | 24 | 3 s, retry 15 s | top 5 shown after movie filter |
+| `kamui play` fallback | video, `--max` (`0` = all), starred then waves of 100 | 32 | 3 s, retry 15 s | 10 |
+| `kamui search` | video, `--section` and `--max` (`0` = all), starred then waves of 100 | `--workers` (32) | `--timeout` (8 s), retry 15 s | `--limit` (25) |
+| `kamui select` | video, `--max` (`0` = all), starred then waves of 100 | 12 | 8 s, retry 15 s | 20 |
 | `kamui anime --links` and anime fallback | anime sections, `--max` (60) | `--workers` (16) | `--timeout` (8 s) | `--limit` (25) |
 | `kamui book` | book sections, `--max` (80) | `--workers` (16) | `--timeout` (8 s) | `--limit` (25) |
 | `kamui manga --links` | manga and comic sections, `--max` (80) | `--workers` (16) | `--timeout` (15 s) | `--limit` (15) |

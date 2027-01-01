@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,11 +16,12 @@ import (
 
 const probeTTL = 12 * time.Hour
 
-// searchNow and loadVideoSources are package hooks replaced by tests for
-// deterministic clock control and offline source injection.
+// searchNow, loadVideoSources, and searchTransport are package hooks replaced
+// by tests for deterministic clock control and offline source injection.
 var (
 	searchNow        = time.Now
 	loadVideoSources = loadSources
+	searchTransport  http.RoundTripper
 )
 
 // nonMediaHosts are domains the wiki lists for discussion, metadata or tools

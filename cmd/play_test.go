@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/sakshamcozykun/kamui/internal/fmhy"
 	"github.com/sakshamcozykun/kamui/internal/imdb"
+	"github.com/sakshamcozykun/kamui/internal/probe"
 	"github.com/sakshamcozykun/kamui/internal/search"
 )
 
@@ -352,5 +354,209 @@ func TestFallbackPlaySearchCachesAndRefreshes(t *testing.T) {
 	}
 	if got := searchHits.Load(); got != 2 {
 		t.Fatalf("searchHits after --refresh = %d, want 2", got)
+	}
+}
+
+func TestSelectAndPlaySearchBeyondFirst150Sources(t *testing.T) {
+	hitServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body><a href="/movie/dune-2021">Dune (2021)</a></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	}))
+	t.Cleanup(hitServer.Close)
+
+	_ = setupPlayCacheTest(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	})
+
+	missServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	}))
+	t.Cleanup(missServer.Close)
+
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		sources := make([]fmhy.Source, 200)
+		for i := range sources {
+			u := missServer.URL + "/"
+			if i == 185 {
+				u = hitServer.URL + "/"
+			}
+			sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: u, Order: i}
+		}
+		return sources, nil
+	}
+
+	movie := &imdb.Movie{Title: "Dune", Year: 2021}
+	stdout, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	})
+	if err != nil {
+		t.Fatalf("selectBrowserLinks(>150): %v", err)
+	}
+	if !strings.Contains(stdout, "Site-185") {
+		t.Fatalf("selectBrowserLinks did not reach source 185: %q", stdout)
+	}
+
+	results, err := fallbackPlaySearch("Dune")
+	if err != nil || len(results) == 0 || results[0].Site != "Site-185" {
+		t.Fatalf("fallbackPlaySearch(>150) = %+v, err=%v; want Site-185", results, err)
+	}
+
+	// --max 150 limits total sources searched, so index 185 is excluded.
+	playMax = 150
+	playRefresh = true
+	if _, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	}); err == nil {
+		t.Fatal("expected no results when --max 150 excludes index 185")
+	}
+	cappedResults, err := fallbackPlaySearch("Dune")
+	if err != nil {
+		t.Fatalf("fallbackPlaySearch(max=150): %v", err)
+	}
+	if len(cappedResults) != 0 {
+		t.Fatalf("expected 0 results with --max 150 excluding index 185, got %+v", cappedResults)
+	}
+
+	if selectCmd.Flags().Lookup("max") == nil {
+		t.Fatal("selectCmd missing --max flag")
+	}
+}
+
+type playRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f playRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestSelectBrowserLinksSeparatesCacheByMovieYearAndFilter(t *testing.T) {
+	_, cacheRoot := setConfigTestDirs(t)
+
+	current := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	now := &current
+
+	oldNow := searchNow
+	oldLoader := loadVideoSources
+	oldTransport := searchTransport
+	oldMax, oldRefresh := playMax, playRefresh
+	t.Cleanup(func() {
+		searchNow = oldNow
+		loadVideoSources = oldLoader
+		searchTransport = oldTransport
+		playMax, playRefresh = oldMax, oldRefresh
+	})
+
+	searchNow = func() time.Time { return *now }
+	playMax, playRefresh = 0, false
+
+	// Build 160 distinct sources: wave 1 has 5 starred sources returning Dune (1984),
+	// and wave 2 (index 155) has a match for Dune (2021).
+	sources := make([]fmhy.Source, 160)
+	probeResults := make([]probe.Result, len(sources))
+	for i := range sources {
+		sources[i] = fmhy.Source{
+			Name:    fmt.Sprintf("Site-%03d", i),
+			URL:     fmt.Sprintf("https://site-%03d.example/", i),
+			Starred: i < 5,
+			Order:   i,
+		}
+		probeResults[i] = probe.Result{Source: sources[i], Status: probe.Alive}
+	}
+	if err := probe.Save(filepath.Join(cacheRoot, "probe.json"), probeResults); err != nil {
+		t.Fatal(err)
+	}
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		return sources, nil
+	}
+
+	var wave1SearchHits, wave2SearchHits atomic.Int32
+	searchTransport = playRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var idx int
+		if _, err := fmt.Sscanf(req.URL.Host, "site-%03d.example", &idx); err == nil && req.URL.Path == "/search" {
+			if idx < 5 {
+				wave1SearchHits.Add(1)
+				rec := httptest.NewRecorder()
+				rec.WriteHeader(200)
+				_, _ = rec.WriteString(`<html><body><a href="/movie/dune-1984">Dune (1984)</a></body></html>`)
+				return rec.Result(), nil
+			}
+			wave2SearchHits.Add(1)
+			if idx == 155 {
+				rec := httptest.NewRecorder()
+				rec.WriteHeader(200)
+				_, _ = rec.WriteString(`<html><body><a href="/movie/dune-2021">Dune (2021)</a></body></html>`)
+				return rec.Result(), nil
+			}
+		}
+		rec := httptest.NewRecorder()
+		rec.WriteHeader(404)
+		return rec.Result(), nil
+	})
+
+	// 1. Choose Dune (1984): wave 1 stops early with 5 distinct 1984 matches (0 hits on wave 2).
+	stdout1984, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", &imdb.Movie{Title: "Dune", Year: 1984})
+	})
+	if err != nil {
+		t.Fatalf("selectBrowserLinks(1984): %v", err)
+	}
+	if !strings.Contains(stdout1984, "Dune (1984)") {
+		t.Fatalf("expected Dune (1984) output, got %q", stdout1984)
+	}
+	if wave2SearchHits.Load() != 0 {
+		t.Fatalf("expected 0 wave 2 hits on 1984 early stop, got %d", wave2SearchHits.Load())
+	}
+
+	// 2. Within the 10-minute TTL, choose Dune (2021): must miss the 1984 cache,
+	// continue into wave 2, and find Site-155's Dune (2021).
+	*now = now.Add(2 * time.Minute)
+	stdout2021, stderr2021, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", &imdb.Movie{Title: "Dune", Year: 2021})
+	})
+	if err != nil {
+		t.Fatalf("selectBrowserLinks(2021): %v", err)
+	}
+	if strings.Contains(stderr2021, "using cached results") {
+		t.Fatalf("2021 lookup reused 1984 cache: %q", stderr2021)
+	}
+	if wave2SearchHits.Load() == 0 {
+		t.Fatal("expected 2021 lookup to search wave 2")
+	}
+	if !strings.Contains(stdout2021, "Dune (2021)") {
+		t.Fatalf("expected Dune (2021) output, got %q", stdout2021)
+	}
+
+	// 3. Repeat Dune (1984) within TTL hits its own cache without extra network requests.
+	hits1Before := wave1SearchHits.Load()
+	hits2Before := wave2SearchHits.Load()
+	*now = now.Add(time.Minute)
+	stdoutRepeat, stderrRepeat, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", &imdb.Movie{Title: "Dune", Year: 1984})
+	})
+	if err != nil {
+		t.Fatalf("repeat selectBrowserLinks(1984): %v", err)
+	}
+	if stdoutRepeat != stdout1984 {
+		t.Fatalf("cached 1984 mismatch:\ngot:  %q\nwant: %q", stdoutRepeat, stdout1984)
+	}
+	if !strings.Contains(stderrRepeat, "using cached results from 3 minutes ago") {
+		t.Fatalf("expected 3m cache hit notice, got %q", stderrRepeat)
+	}
+	if wave1SearchHits.Load() != hits1Before || wave2SearchHits.Load() != hits2Before {
+		t.Fatal("cached 1984 repeat should not hit network")
+	}
+
+	// 4. Unfiltered lookup (selectedMovie == nil) must not collide with year-filtered entries.
+	*now = now.Add(time.Minute)
+	_, stderrUnfiltered, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", nil)
+	})
+	if err != nil {
+		t.Fatalf("selectBrowserLinks(nil): %v", err)
+	}
+	if strings.Contains(stderrUnfiltered, "using cached results") {
+		t.Fatalf("unfiltered lookup reused filtered cache: %q", stderrUnfiltered)
 	}
 }
