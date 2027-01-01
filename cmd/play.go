@@ -424,12 +424,23 @@ func selectBrowserLinks(searchTitle string, selectedMovie *imdb.Movie) error {
 		}
 	}
 
+	var (
+		movieFilter bool
+		movieYear   int
+	)
+	if selectedMovie != nil {
+		movieFilter = true
+		movieYear = selectedMovie.Year
+	}
+
 	results, _, err := cachedVideoSearch(cachedSearchRequest{
-		Command: "select",
-		Query:   searchTitle,
-		Max:     playMax,
-		Refresh: playRefresh,
-		Config:  cfg,
+		Command:     "select",
+		Query:       searchTitle,
+		Max:         playMax,
+		MovieFilter: movieFilter,
+		MovieYear:   movieYear,
+		Refresh:     playRefresh,
+		Config:      cfg,
 		ShouldStop: func(merged []search.Result) bool {
 			if selectedMovie != nil {
 				strict := filterMoviePass(merged, *selectedMovie, false)

@@ -51,6 +51,8 @@ type cachedSearchRequest struct {
 	Query       string
 	Section     string
 	Max         int
+	MovieFilter bool
+	MovieYear   int
 	Refresh     bool
 	Config      search.Config
 	Context     context.Context
@@ -73,12 +75,14 @@ func cachedVideoSearch(req cachedSearchRequest) ([]search.Result, []search.Attem
 	cache := newSearchCache()
 	dir := cacheDir()
 	scope := search.CacheScope{
-		Command:   req.Command,
-		Section:   req.Section,
-		Max:       req.Max,
-		Limit:     req.Config.Limit,
-		NoDedupe:  req.Config.NoDedupe,
-		Catalogue: catalogueFingerprint(dir),
+		Command:     req.Command,
+		Section:     req.Section,
+		Max:         req.Max,
+		Limit:       req.Config.Limit,
+		NoDedupe:    req.Config.NoDedupe,
+		MovieFilter: req.MovieFilter,
+		MovieYear:   req.MovieYear,
+		Catalogue:   catalogueFingerprint(dir),
 	}
 	if req.Refresh {
 		_ = cache.Delete(scope, req.Query)
@@ -132,6 +136,9 @@ func videoWaveSearch(req cachedSearchRequest) ([]search.Result, []search.Attempt
 	needRefresh := req.Refresh
 	totalAlive := 0
 	cfg := req.Config
+	if cfg.Transport == nil && searchTransport != nil {
+		cfg.Transport = searchTransport
+	}
 	cfg.ShouldStop = req.ShouldStop
 	cfg.PrepareWave = func(waveCtx context.Context, wave []fmhy.Source) ([]fmhy.Source, error) {
 		refreshWave := needRefresh
@@ -162,6 +169,9 @@ func videoWaveSearch(req cachedSearchRequest) ([]search.Result, []search.Attempt
 			retryBudget = 2 * time.Minute
 		}
 		retryCfg := req.Config
+		if retryCfg.Transport == nil && searchTransport != nil {
+			retryCfg.Transport = searchTransport
+		}
 		retryCfg.Timeout = 15 * time.Second
 		retryCfg.ShouldStop = req.ShouldStop
 		retryCtx, cancelRetry := context.WithTimeout(parentCtx, retryBudget)
