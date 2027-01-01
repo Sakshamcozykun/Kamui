@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sakshamcozykun/kamui/internal/fmhy"
 	"github.com/sakshamcozykun/kamui/internal/player"
 	"github.com/sakshamcozykun/kamui/internal/search"
 )
@@ -20,6 +21,7 @@ import (
 var (
 	pickLang    string
 	pickQuality string
+	pickMax     int
 )
 
 // checkedResult pairs a search result with stream extraction outcome.
@@ -43,6 +45,7 @@ func init() {
 	rootCmd.AddCommand(selectCmd)
 	selectCmd.Flags().StringVar(&pickLang, "lang", "", "preferred language")
 	selectCmd.Flags().StringVar(&pickQuality, "quality", "", "preferred quality")
+	selectCmd.Flags().IntVar(&pickMax, "max", 0, "maximum number of sources to search (0 = all)")
 }
 
 // runSelect searches, lets user pick, asks quality/language, returns URL.
@@ -52,35 +55,21 @@ func runSelect(title string) error {
 		return fmt.Errorf("usage: kamui select <title>")
 	}
 	fmt.Fprintf(os.Stderr, "searching for %q...\n", title)
-	all, err := loadSources()
-	if err != nil {
-		return err
-	}
-
-	// Search enough sources to find multiple providers across different sites.
-	searchSources := all
-	const maxSearchSources = 200
-	if len(searchSources) > maxSearchSources {
-		searchSources = searchSources[:maxSearchSources]
-	}
-
-	alive, err := aliveSources(searchSources, false)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
 
 	cfg := search.DefaultConfig()
 	cfg.Workers = 12
 	cfg.Timeout = 8 * time.Second
 	cfg.Limit = 20
-	results, _ := search.Run(context.Background(), alive, title, cfg)
-	if len(results) == 0 {
-		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
-		cfg.Timeout = 15 * time.Second
-		retryCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		results, _ = search.Run(retryCtx, searchSources, title, cfg)
-		cancel()
+	results, _, err := videoWaveSearch(cachedSearchRequest{
+		Query:  title,
+		Max:    pickMax,
+		Config: cfg,
+		OnSearch: func(_ []fmhy.Source, alive []fmhy.Source) {
+			fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
+		},
+	})
+	if err != nil {
+		return err
 	}
 	if len(results) == 0 {
 		return fmt.Errorf("no results for %q", title)

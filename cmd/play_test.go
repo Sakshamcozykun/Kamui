@@ -354,3 +354,71 @@ func TestFallbackPlaySearchCachesAndRefreshes(t *testing.T) {
 		t.Fatalf("searchHits after --refresh = %d, want 2", got)
 	}
 }
+
+func TestSelectAndPlaySearchBeyondFirst150Sources(t *testing.T) {
+	hitServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body><a href="/movie/dune-2021">Dune (2021)</a></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	}))
+	t.Cleanup(hitServer.Close)
+
+	_ = setupPlayCacheTest(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	})
+
+	missServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	}))
+	t.Cleanup(missServer.Close)
+
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		sources := make([]fmhy.Source, 200)
+		for i := range sources {
+			u := missServer.URL + "/"
+			if i == 185 {
+				u = hitServer.URL + "/"
+			}
+			sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: u, Order: i}
+		}
+		return sources, nil
+	}
+
+	movie := &imdb.Movie{Title: "Dune", Year: 2021}
+	stdout, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	})
+	if err != nil {
+		t.Fatalf("selectBrowserLinks(>150): %v", err)
+	}
+	if !strings.Contains(stdout, "Site-185") {
+		t.Fatalf("selectBrowserLinks did not reach source 185: %q", stdout)
+	}
+
+	results, err := fallbackPlaySearch("Dune")
+	if err != nil || len(results) == 0 || results[0].Site != "Site-185" {
+		t.Fatalf("fallbackPlaySearch(>150) = %+v, err=%v; want Site-185", results, err)
+	}
+
+	// --max 150 limits total sources searched, so index 185 is excluded.
+	playMax = 150
+	playRefresh = true
+	if _, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	}); err == nil {
+		t.Fatal("expected no results when --max 150 excludes index 185")
+	}
+	cappedResults, err := fallbackPlaySearch("Dune")
+	if err != nil {
+		t.Fatalf("fallbackPlaySearch(max=150): %v", err)
+	}
+	if len(cappedResults) != 0 {
+		t.Fatalf("expected 0 results with --max 150 excluding index 185, got %+v", cappedResults)
+	}
+
+	if selectCmd.Flags().Lookup("max") == nil {
+		t.Fatal("selectCmd missing --max flag")
+	}
+}
