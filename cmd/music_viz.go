@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -60,6 +63,9 @@ type vizRenderer struct {
 	out            *os.File
 	fallbackTitle  string
 	coverURLs      []string
+	coverTracks    []musicTrack
+	artClient      *http.Client
+	artCacheDir    string
 	cs             *coverState
 	rend           *visualizer.Renderer
 	drawnLines     int
@@ -101,6 +107,17 @@ func newVizRenderer(out *os.File, fallbackTitle string, coverURLs []string, cs *
 		}),
 	}
 	v.cursor = func() (int, int, int, bool) { return consoleCursorRow(out) }
+	return v
+}
+
+func newVizRendererWithTracks(out *os.File, fallbackTitle string, tracks []musicTrack, cs *coverState) *vizRenderer {
+	coverURLs := make([]string, len(tracks))
+	for i, track := range tracks {
+		coverURLs[i] = trackPrimaryCoverURL(track)
+	}
+	v := newVizRenderer(out, fallbackTitle, coverURLs, cs)
+	v.coverTracks = tracks
+	v.artCacheDir = musicArtCacheDir()
 	return v
 }
 
@@ -199,7 +216,13 @@ func (v *vizRenderer) renderWithRows(snap player.AudioSnapshot, width, rows int)
 		}
 		v.Clear()
 	} else if rows == 0 || rows >= 12 {
-		v.requestCover(coverForPosition(v.coverURLs, max(state.PlaylistPos, 0)))
+		pos := max(state.PlaylistPos, 0)
+		nextURL := coverForPosition(v.coverURLs, pos)
+		track, ok := trackForPosition(v.coverTracks, pos)
+		if !ok {
+			track = musicTrack{Thumbnail: nextURL}
+		}
+		v.requestCoverForTrack(track, nextURL)
 		v.applyReadyCover(rows, targetVizLines, width)
 	}
 
@@ -380,9 +403,26 @@ func (v *vizRenderer) Close() {
 	}
 }
 
+func trackForPosition(tracks []musicTrack, pos int) (musicTrack, bool) {
+	if len(tracks) == 0 {
+		return musicTrack{}, false
+	}
+	if pos < 0 || pos >= len(tracks) {
+		return tracks[0], true
+	}
+	return tracks[pos], true
+}
+
 func (v *vizRenderer) requestCover(nextURL string) {
-	if nextURL == "" {
+	v.requestCoverForTrack(musicTrack{Thumbnail: nextURL}, nextURL)
+}
+
+func (v *vizRenderer) requestCoverForTrack(track musicTrack, nextURL string) {
+	if nextURL == "" && len(trackCoverURLs(track)) == 0 {
 		return
+	}
+	if nextURL == "" {
+		nextURL = trackPrimaryCoverURL(track)
 	}
 	v.cs.mu.Lock()
 	// Reuse the cached cover for an unchanged track unless the cache was
@@ -414,15 +454,32 @@ func (v *vizRenderer) requestCover(nextURL string) {
 	if fetchInProgress {
 		return
 	}
-	go func(u string) {
-		res := fetchTrackCover(u, v.out)
+	cacheDir := v.artCacheDir
+	if cacheDir == "" && len(v.coverTracks) > 0 {
+		cacheDir = musicArtCacheDir()
+	}
+	client := v.artClient
+	if client == nil {
+		client = defaultMusicArtClient
+	}
+	cfg, cols, ok := prepareInlineCoverConfig(v.out)
+	if !ok {
+		v.cs.mu.Lock()
+		if v.cs.fetchingURL == nextURL {
+			v.cs.fetchingURL = ""
+		}
+		v.cs.mu.Unlock()
+		return
+	}
+	go func(u string, tr musicTrack, renderCfg goimg.Config, termCols int, dir string, c *http.Client) {
+		res := renderInlineTrackCover(tr, u, renderCfg, termCols, dir, c)
 		v.cs.mu.Lock()
 		v.cs.fetchingURL = ""
 		if len(res.data) > 0 && res.url == v.cs.wantURL {
 			v.cs.cached = res
 		}
 		v.cs.mu.Unlock()
-	}(nextURL)
+	}(nextURL, track, cfg, cols, cacheDir, client)
 }
 
 func (v *vizRenderer) applyReadyCover(rows, vizLines, width int) {
@@ -455,10 +512,10 @@ func (v *vizRenderer) applyReadyCover(rows, vizLines, width int) {
 // youtubeThumbnailURL returns the letterbox-free 16:9 thumbnail URL for a YouTube video ID.
 func youtubeThumbnailURL(videoID string) string {
 	id := strings.TrimSpace(videoID)
-	if id == "" {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\?#`) {
 		return ""
 	}
-	return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg"
+	return "https://i.ytimg.com/vi/" + url.PathEscape(id) + "/mqdefault.jpg"
 }
 
 // fetchTrackCover renders inline album art into memory via goimg, trims extra
@@ -466,42 +523,69 @@ func youtubeThumbnailURL(videoID string) string {
 // half-block output. Binary graphics protocols (sixel/kitty/iTerm2) keep their
 // payload bytes untouched.
 func fetchTrackCover(coverURL string, out *os.File) coverResult {
+	return fetchTrackCoverWith(musicTrack{Thumbnail: coverURL}, coverURL, out, musicArtCacheDir(), defaultMusicArtClient)
+}
+
+func fetchTrackCoverWith(track musicTrack, coverURL string, out *os.File, cacheDir string, client *http.Client) coverResult {
 	res := coverResult{url: coverURL}
-	if coverURL == "" || out == nil || os.Getenv("NO_COLOR") != "" {
+	if coverURL == "" && len(trackCoverURLs(track)) == 0 {
 		return res
 	}
-	if !term.IsTerminal(int(out.Fd())) {
+	cfg, cols, ok := prepareInlineCoverConfig(out)
+	if !ok {
 		return res
 	}
-	cfg := posterConfig()
-	if cfg.MaxWidth == 0 && cfg.MaxHeight == 0 {
-		if cols, rows, err := term.GetSize(int(out.Fd())); err == nil && cols > 0 && rows > 0 {
-			res.cols = cols
-			// Cap inline cover height at 10 rows so cover + 5-row visualizer
-			// stays inside standard terminal panes without pushing to scrollback.
-			maxRows := rows - 7
-			if maxRows > 10 {
-				maxRows = 10
-			}
-			if maxRows < 5 {
-				maxRows = 5
-			}
-			switch cfg.Protocol {
-			case goimg.ProtocolSixel, goimg.ProtocolKitty, goimg.ProtocolITerm2:
-				cfg.MaxWidth = max(cols-1, 1) * 10
-				cfg.MaxHeight = maxRows * 10
-			default:
-				w := cols - 1
-				if w < 1 {
-					w = 1
-				}
-				if w > 48 {
-					w = 48
-				}
-				cfg.MaxWidth = w
-				cfg.MaxHeight = maxRows * 2
-			}
+	return renderInlineTrackCover(track, coverURL, cfg, cols, cacheDir, client)
+}
+
+func prepareInlineCoverConfig(out *os.File) (goimg.Config, int, bool) {
+	decision, ok := shouldRenderMusicArt(out, musicNoArtFlag, false)
+	if !ok {
+		return goimg.Config{}, 0, false
+	}
+	envGoimg := os.Getenv("GOIMG_PROTOCOL")
+	proto := resolveAutoProtocol(decision.Protocol, envGoimg)
+	cfg := goimg.Config{
+		Protocol: proto,
+	}
+	var colsOut int
+	if cols, rows, err := term.GetSize(int(out.Fd())); err == nil && cols > 0 && rows > 0 {
+		colsOut = cols
+		// Cap inline cover height at 10 rows so cover + 5-row visualizer
+		// stays inside standard terminal panes without pushing to scrollback.
+		maxRows := rows - 7
+		if maxRows > 10 {
+			maxRows = 10
 		}
+		if maxRows < 5 {
+			maxRows = 5
+		}
+		switch proto {
+		case goimg.ProtocolSixel, goimg.ProtocolKitty, goimg.ProtocolITerm2:
+			cfg.MaxWidth = max(cols-1, 1) * 10
+			cfg.MaxHeight = maxRows * 10
+		default:
+			w := cols - 1
+			if w < 1 {
+				w = 1
+			}
+			if w > 48 {
+				w = 48
+			}
+			cfg.MaxWidth = w
+			cfg.MaxHeight = maxRows * 2
+		}
+	} else if proto == goimg.ProtocolHalfblock {
+		cfg.MaxWidth, cfg.MaxHeight = 32, 72
+	}
+	return cfg, colsOut, true
+}
+
+func renderInlineTrackCover(track musicTrack, coverURL string, cfg goimg.Config, cols int, cacheDir string, client *http.Client) coverResult {
+	res := coverResult{url: coverURL, cols: cols}
+	decoded, err := loadTrackArtWith(context.Background(), track, cacheDir, client)
+	if err != nil || decoded == nil {
+		return res
 	}
 
 	r, w, err := os.Pipe()
@@ -518,7 +602,7 @@ func fetchTrackCover(coverURL string, out *os.File) coverResult {
 
 	cfg.Output = w
 	img := goimg.New(cfg)
-	viewErr := img.ViewImage(coverURL)
+	viewErr := img.RenderImage(decoded)
 	_ = w.Close()
 	<-done
 	_ = r.Close()

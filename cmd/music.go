@@ -28,9 +28,10 @@ var musicCmd = &cobra.Command{
 	Short: "Find and play music with yt-dlp and mpv",
 	Long: `Find and play music or similar-song radio with yt-dlp and mpv.
 
-Playback shows an inline terminal visualizer with live track title,
-progress bar, queue position, and optional album art. Pass --viz=false
-(or --visualize=false) for the plain now-playing line instead.
+Playback displays cached album art via goimg (configured with --poster-mode
+and disabled with --no-art or on non-TTY stderr) and an inline terminal
+visualizer with live track title, progress bar, and queue position. Pass
+--viz=false (or --visualize=false) for the plain now-playing line instead.
 
 Keys during playback:
   space / p   Pause or resume
@@ -38,6 +39,10 @@ Keys during playback:
   q / Ctrl+C  Quit`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		cmdCtx := cmd.Context()
+		if cmdCtx == nil {
+			cmdCtx = context.Background()
+		}
 		query := strings.TrimSpace(strings.Join(args, " "))
 		input := bufio.NewReader(os.Stdin)
 		mpvPath, err := player.LookPathTool("mpv")
@@ -51,11 +56,12 @@ Keys during playback:
 
 		playURL := query
 		title := query
-		coverURL := ""
+		var selectedTrack musicTrack
+		haveSelectedTrack := false
 		radio := false
 		var radioTracks []musicTrack
 		if !isWebURL(query) {
-			tracks, err := searchTracks(cmd.Context(), query, ytDLPPath)
+			tracks, err := searchTracks(cmdCtx, query, ytDLPPath)
 			if err != nil {
 				return err
 			}
@@ -67,7 +73,7 @@ Keys during playback:
 				artist, _ := input.ReadString('\n')
 				artist = strings.TrimSpace(artist)
 				if artist != "" {
-					tracks, err = searchTracks(cmd.Context(), artist+" "+query, ytDLPPath)
+					tracks, err = searchTracks(cmdCtx, artist+" "+query, ytDLPPath)
 					if err != nil {
 						return err
 					}
@@ -81,11 +87,12 @@ Keys during playback:
 				return fmt.Errorf("music selection cancelled or invalid")
 			}
 			track := tracks[choice-1]
+			selectedTrack = track
+			haveSelectedTrack = true
 			if track.ID == "" {
 				playURL = track.URL
 			} else {
 				playURL = "https://www.youtube.com/watch?v=" + url.QueryEscape(track.ID)
-				coverURL = youtubeThumbnailURL(track.ID)
 			}
 			title = trackLabel(track)
 			fmt.Fprint(os.Stderr, "Play track [p] or start similar-song radio [r]? ")
@@ -95,7 +102,7 @@ Keys during playback:
 				if track.ID == "" {
 					return fmt.Errorf("radio needs a YouTube track ID")
 				}
-				radioCtx, stopRadio := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+				radioCtx, stopRadio := signal.NotifyContext(cmdCtx, os.Interrupt, syscall.SIGTERM)
 				radioTracks, err = getRadioTracks(radioCtx, ytDLPPath, track)
 				interrupted := radioCtx.Err() != nil
 				stopRadio()
@@ -107,8 +114,13 @@ Keys during playback:
 				}
 			}
 		}
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(cmdCtx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if haveSelectedTrack {
+			if artErr := renderTrackArt(ctx, selectedTrack, os.Stderr); artErr != nil {
+				fmt.Fprintf(os.Stderr, "Could not render album art: %v\n", artErr)
+			}
+		}
 		label := "audio playback"
 		if radio {
 			label = fmt.Sprintf("radio (%d tracks queued)", len(radioTracks))
@@ -117,11 +129,11 @@ Keys during playback:
 		console := player.OpenConsole()
 		visualize := shouldVisualize(musicVizFlag, os.Stdout)
 		cs := &coverState{}
-		makeRenderer := func(fallback string, covers []string) player.AudioRenderer {
+		makeRenderer := func(fallback string, tracks []musicTrack) player.AudioRenderer {
 			if !visualize {
 				return nil
 			}
-			return newVizRenderer(os.Stdout, fallback, covers, cs)
+			return newVizRendererWithTracks(os.Stdout, fallback, tracks, cs)
 		}
 
 		if radio {
@@ -141,9 +153,7 @@ Keys during playback:
 					break
 				}
 			}
-			radioCovers := make([]string, len(radioTracks))
 			for i, stream := range streams {
-				radioCovers[i] = youtubeThumbnailURL(radioTracks[i].ID)
 				media := radioTracks[i].URL
 				if stream != nil && stream.URL != "" {
 					media = stream.URL
@@ -154,7 +164,7 @@ Keys during playback:
 				MpvPath:  mpvPath,
 				Args:     mpvArgs,
 				Console:  console,
-				Renderer: makeRenderer(title, radioCovers),
+				Renderer: makeRenderer(title, radioTracks),
 			})
 			if outcome == player.AudioQuit || ctx.Err() != nil {
 				return nil
@@ -189,7 +199,14 @@ Keys during playback:
 		if title == playURL && stream.Title != "" {
 			title = stream.Title // a pasted link has no search result to name it
 		}
-		if outcome, err := playDirectAudio(ctx, mpvPath, title, stream, console, makeRenderer(title, []string{coverURL})); outcome == player.AudioQuit || ctx.Err() != nil {
+		if !haveSelectedTrack {
+			selectedTrack = stream.Track
+			if artErr := renderTrackArt(ctx, selectedTrack, os.Stderr); artErr != nil {
+				fmt.Fprintf(os.Stderr, "Could not render album art: %v\n", artErr)
+			}
+		}
+		rendererTracks := []musicTrack{selectedTrack}
+		if outcome, err := playDirectAudio(ctx, mpvPath, title, stream, console, makeRenderer(title, rendererTracks)); outcome == player.AudioQuit || ctx.Err() != nil {
 			return nil
 		} else if err != nil {
 			// Some networks reject the URLs from YouTube's default player
@@ -199,13 +216,13 @@ Keys during playback:
 			opt := player.AudioOptions{
 				MpvPath:  mpvPath,
 				Console:  console,
-				Renderer: makeRenderer(title, []string{coverURL}),
+				Renderer: makeRenderer(title, rendererTracks),
 			}
 			if outcome, err := playPipedAudio(ctx, ytDLPPath, playURL, title, opt, androidClientArgs()...); outcome == player.AudioQuit || ctx.Err() != nil {
 				return nil
 			} else if err != nil {
 				fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
-				opt.Renderer = makeRenderer(title, []string{coverURL})
+				opt.Renderer = makeRenderer(title, rendererTracks)
 				_, err = playPipedAudio(ctx, ytDLPPath, playURL, title, opt)
 				if ctx.Err() != nil {
 					return nil
@@ -293,7 +310,7 @@ func playRadioPiped(ctx context.Context, mpvPath, ytDLPPath string, tracks []mus
 		label := trackLabel(track)
 		var renderer player.AudioRenderer
 		if visualize {
-			renderer = newVizRenderer(os.Stdout, label, []string{youtubeThumbnailURL(track.ID)}, cs)
+			renderer = newVizRendererWithTracks(os.Stdout, label, []musicTrack{track}, cs)
 		}
 		outcome, err := playPipedAudio(ctx, ytDLPPath, track.URL, label, player.AudioOptions{
 			MpvPath:  mpvPath,
@@ -409,6 +426,7 @@ type audioStream struct {
 	URL          string
 	Title        string
 	HeaderFields string
+	Track        musicTrack
 }
 
 // extractAudioStream asks yt-dlp for the best audio URL and its HTTP headers,
@@ -434,8 +452,14 @@ func extractAudioStream(ctx context.Context, ytDLPPath, pageURL string) (*audioS
 	}
 
 	var info struct {
+		ID          string            `json:"id"`
 		URL         string            `json:"url"`
 		Title       string            `json:"title"`
+		Artist      string            `json:"artist"`
+		Uploader    string            `json:"uploader"`
+		Channel     string            `json:"channel"`
+		Thumbnail   string            `json:"thumbnail"`
+		Thumbnails  []musicThumbnail  `json:"thumbnails"`
 		HTTPHeaders map[string]string `json:"http_headers"`
 	}
 	if err := json.Unmarshal(out, &info); err != nil {
@@ -460,7 +484,21 @@ func extractAudioStream(ctx context.Context, ytDLPPath, pageURL string) (*audioS
 		}
 		fields = append(fields, key+": "+value)
 	}
-	return &audioStream{URL: info.URL, Title: info.Title, HeaderFields: strings.Join(fields, ",")}, nil
+	return &audioStream{
+		URL:          info.URL,
+		Title:        info.Title,
+		HeaderFields: strings.Join(fields, ","),
+		Track: musicTrack{
+			ID:         info.ID,
+			Title:      info.Title,
+			URL:        pageURL,
+			Artist:     info.Artist,
+			Uploader:   info.Uploader,
+			Channel:    info.Channel,
+			Thumbnail:  info.Thumbnail,
+			Thumbnails: info.Thumbnails,
+		},
+	}, nil
 }
 
 // resolveRadioStreams resolves radio queue entries in parallel, falling back
@@ -494,6 +532,7 @@ type musicTrack struct {
 	Channel    string           `json:"channel"`
 	Duration   float64          `json:"duration"`   // seconds; zero when unknown
 	ViewCount  float64          `json:"view_count"` // zero when unknown
+	Thumbnail  string           `json:"thumbnail"`
 	Thumbnails []musicThumbnail `json:"thumbnails"`
 }
 
@@ -654,5 +693,6 @@ func isWebURL(value string) bool {
 func init() {
 	musicCmd.Flags().BoolVar(&musicVizFlag, "visualize", true, "Show an inline audio-reactive terminal visualizer and now-playing bar")
 	musicCmd.Flags().BoolVar(&musicVizFlag, "viz", true, "Alias for --visualize")
+	musicCmd.Flags().BoolVar(&musicNoArtFlag, "no-art", false, "Do not download or display album cover art")
 	rootCmd.AddCommand(musicCmd)
 }

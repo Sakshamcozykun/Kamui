@@ -236,7 +236,8 @@ install playback tools when you need movie, anime, or music playback.
 | `--workers N` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Parallel workers |
 | `--timeout 5s` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Per-site timeout |
 | `--pick` | `play` | Show a list and choose a result |
-| `--poster-mode <mode>` | `kamui <title>`, `play`, `library play` | Poster mode (`auto`, `blocks`, `sixel`, `kitty`, `iterm`, `none`) |
+| `--poster-mode <mode>` | `kamui <title>`, `play`, `library play`, `music` | Poster / art mode (`auto`, `blocks`, `sixel`, `kitty`, `iterm`, `none`) |
+| `--no-art` | `music` | Disable album cover art download and display |
 | `--subtitle PATH` | `play`, `library play`, `stream` | Load a local subtitle file in `mpv` |
 | `--section <text>` | `search`, `sources`, `probe` | Filter by catalogue section |
 | `--starred` | `sources` | Show hand-picked sources only |
@@ -422,14 +423,21 @@ audio keeps going without another prompt.
 ```sh
 kamui music "daft punk"
 kamui music --viz=false "daft punk"   # plain now-playing line, no visualizer
+kamui music --no-art "daft punk"      # skip downloading or rendering album art
 kamui music "https://www.youtube.com/watch?v=..."
 ```
 
+After choosing a track, Kamui downloads its HTTPS cover thumbnail, caches it by
+video ID under Kamui's cache directory, and renders it to `stderr` with `goimg`
+before playback begins. Use `--poster-mode` (or `KAMUI_POSTER_MODE` /
+`GOIMG_PROTOCOL`) to pick the renderer, or `--no-art` to disable cover art;
+non-TTY `stderr` and `NO_COLOR` skip cover art silently.
+
 Playback shows an inline terminal music visualizer with audio-reactive
 spectrum bars, the current track title, elapsed/total time, radio queue
-position, and optional album art via `goimg` (respecting `NO_COLOR` and
-`GOIMG_PROTOCOL`). Pass `--viz=false` (or `--visualize=false`) for the plain
-now-playing line instead. Keys during playback:
+position, and cached album art via `goimg` (respecting `--no-art`,
+`--poster-mode`, and `NO_COLOR`). Pass `--viz=false` (or `--visualize=false`)
+for the plain now-playing line instead. Keys during playback:
 
 | Key | Action |
 | --- | --- |
