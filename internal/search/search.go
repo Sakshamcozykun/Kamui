@@ -76,11 +76,13 @@ type Stats struct {
 	Filtered int
 }
 
-// Report bundles matched results with per-site attempts and stage counters.
+// Report bundles matched results with per-site attempts, stage counters, and
+// whether the results came from cache.
 type Report struct {
 	Results  []Result
 	Attempts []Attempt
 	Stats    Stats
+	Cached   bool
 }
 
 // SummarizeAttempts computes Searched, Parsed, and Matched counts from
@@ -106,6 +108,20 @@ type Config struct {
 	Limit      int
 	NoDedupe   bool // skip host dedupe (caller will dedupe after its own filtering)
 	OnProgress func(done, total int)
+
+	// WaveSize controls the batch size used by RunWaves (0 defaults to DefaultWaveSize).
+	WaveSize int
+	// PrepareWave optionally filters or probes one wave's sources before searching.
+	// Returning a non-nil error stops remaining waves.
+	PrepareWave func(ctx context.Context, sources []fmhy.Source) ([]fmhy.Source, error)
+	// ShouldStop optionally overrides the early-stop check run after each wave
+	// against the ranked, merged results so far.
+	ShouldStop func(results []Result) bool
+	// OnWave optionally reports each wave as it starts (1-indexed wave number,
+	// total planned waves, and the sources in that wave).
+	OnWave func(wave, totalWaves int, sources []fmhy.Source)
+	// Transport overrides the HTTP round-tripper used by Run / RunWaves.
+	Transport http.RoundTripper
 
 	// Paths overrides the search URL shapes. Ebook/PDF sites commonly use
 	// /search?query=, /search?s= or /index.php?req= instead of the generic
@@ -170,6 +186,122 @@ var searchPaths = []string{
 	"/search/movie/%[3]s",
 }
 
+// DefaultWaveSize is the default batch size for searching sources in waves.
+const DefaultWaveSize = 100
+
+// SelectSources orders sources with starred entries first while preserving
+// relative order within each group, then caps to max when max > 0 (0 = all).
+func SelectSources(sources []fmhy.Source, max int) []fmhy.Source {
+	ordered := make([]fmhy.Source, 0, len(sources))
+	for _, s := range sources {
+		if s.Starred {
+			ordered = append(ordered, s)
+		}
+	}
+	for _, s := range sources {
+		if !s.Starred {
+			ordered = append(ordered, s)
+		}
+	}
+	if max > 0 && len(ordered) > max {
+		return ordered[:max]
+	}
+	return ordered
+}
+
+// BuildWaves groups sources into search waves: starred sources first, then
+// unstarred sources, each split into batches of at most waveSize (defaulting
+// to DefaultWaveSize when waveSize <= 0). Empty batches are omitted.
+func BuildWaves(sources []fmhy.Source, waveSize int) [][]fmhy.Source {
+	if len(sources) == 0 {
+		return nil
+	}
+	if waveSize <= 0 {
+		waveSize = DefaultWaveSize
+	}
+	var starred, rest []fmhy.Source
+	for _, s := range sources {
+		if s.Starred {
+			starred = append(starred, s)
+		} else {
+			rest = append(rest, s)
+		}
+	}
+	waves := make([][]fmhy.Source, 0, (len(starred)+waveSize-1)/waveSize+(len(rest)+waveSize-1)/waveSize)
+	waves = appendBatches(waves, starred, waveSize)
+	waves = appendBatches(waves, rest, waveSize)
+	return waves
+}
+
+func appendBatches(dst [][]fmhy.Source, group []fmhy.Source, batchSize int) [][]fmhy.Source {
+	for start := 0; start < len(group); start += batchSize {
+		end := min(start+batchSize, len(group))
+		dst = append(dst, group[start:end])
+	}
+	return dst
+}
+
+// RunWaves searches sources in waves (starred sources first, then the rest in
+// batches of WaveSize), stopping early once enough matches exist or ctx ends.
+func RunWaves(ctx context.Context, sources []fmhy.Source, query string, cfg Config) ([]Result, []Attempt) {
+	waves := BuildWaves(sources, cfg.WaveSize)
+	if len(waves) == 0 {
+		return nil, nil
+	}
+
+	allRaw := make([]Result, 0)
+	allAttempts := make([]Attempt, 0, len(sources))
+
+	for i, wave := range waves {
+		if ctx.Err() != nil {
+			break
+		}
+		if cfg.OnWave != nil {
+			cfg.OnWave(i+1, len(waves), wave)
+		}
+		active := wave
+		if cfg.PrepareWave != nil {
+			var err error
+			active, err = cfg.PrepareWave(ctx, wave)
+			if err != nil {
+				break
+			}
+		}
+		if len(active) == 0 {
+			continue
+		}
+
+		waveCfg := cfg
+		waveCfg.Limit = 0 // apply limit after merging and sorting across waves
+		waveCfg.PrepareWave = nil
+		waveCfg.ShouldStop = nil
+		waveCfg.OnWave = nil
+
+		waveResults, waveAttempts := Run(ctx, active, query, waveCfg)
+		allAttempts = append(allAttempts, waveAttempts...)
+		if len(waveResults) > 0 {
+			allRaw = append(allRaw, waveResults...)
+		}
+
+		ranked := rankResults(allRaw, cfg.NoDedupe, 0)
+		if shouldStopWaves(ranked, cfg) {
+			if cfg.Limit > 0 && len(ranked) > cfg.Limit {
+				ranked = ranked[:cfg.Limit]
+			}
+			return ranked, allAttempts
+		}
+	}
+
+	return rankResults(allRaw, cfg.NoDedupe, cfg.Limit), allAttempts
+}
+
+func shouldStopWaves(ranked []Result, cfg Config) bool {
+	if cfg.ShouldStop != nil {
+		return cfg.ShouldStop(ranked)
+	}
+	return cfg.Limit > 0 && len(ranked) >= cfg.Limit
+}
+
 // Run searches every source concurrently. It returns matched results and one
 // attempt record per source, in the same order.
 func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) ([]Result, []Attempt) {
@@ -196,8 +328,12 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 	results := make([]Result, 0, len(sources)*cfg.PerSite)
 	attempts := make([]Attempt, len(sources))
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConnsPerHost = cfg.Workers
+	transport := cfg.Transport
+	if transport == nil {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxIdleConnsPerHost = cfg.Workers
+		transport = tr
+	}
 	client := &http.Client{Transport: transport}
 
 	sem := make(chan struct{}, cfg.Workers)
@@ -208,8 +344,18 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 	)
 
 	for i, source := range sources {
+		if ctx.Err() != nil {
+			attempts[i] = Attempt{Host: source.Host(), Err: ctx.Err().Error()}
+			continue
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			attempts[i] = Attempt{Host: source.Host(), Err: ctx.Err().Error()}
+			continue
+		}
+
 		wg.Add(1)
-		sem <- struct{}{}
 		go func(i int, source fmhy.Source) {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -232,7 +378,12 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 	}
 	wg.Wait()
 
-	slices.SortStableFunc(results, func(a, b Result) int {
+	return rankResults(results, cfg.NoDedupe, cfg.Limit), attempts
+}
+
+func rankResults(results []Result, noDedupe bool, limit int) []Result {
+	ranked := slices.Clone(results)
+	slices.SortStableFunc(ranked, func(a, b Result) int {
 		if c := int(b.Score*1000) - int(a.Score*1000); c != 0 {
 			return c
 		}
@@ -240,14 +391,14 @@ func Run(ctx context.Context, sources []fmhy.Source, query string, cfg Config) (
 	})
 
 	// Dedupe by host domain for cross-provider diversity.
-	if !cfg.NoDedupe {
-		results = dedupeByHost(results)
+	if !noDedupe {
+		ranked = dedupeByHost(ranked)
 	}
 
-	if cfg.Limit > 0 && len(results) > cfg.Limit {
-		results = results[:cfg.Limit]
+	if limit > 0 && len(ranked) > limit {
+		ranked = ranked[:limit]
 	}
-	return results, attempts
+	return ranked
 }
 
 func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tokens []string, query string, cfg Config) ([]Result, Attempt) {
@@ -264,6 +415,12 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 	}
 	var best Attempt
 	for _, candidate := range candidateURLsWithPaths(base, query, paths) {
+		if ctx.Err() != nil {
+			if attempt.Err == "" {
+				attempt.Err = ctx.Err().Error()
+			}
+			return nil, attempt
+		}
 		found, code, anchors, err := fetchAndMatch(ctx, client, candidate, base, tokens, source, cfg)
 		attempt.URL, attempt.Code, attempt.Anchors, attempt.Matched = candidate, code, anchors, len(found)
 		attempt.Err = err
@@ -272,6 +429,10 @@ func searchOne(ctx context.Context, client *http.Client, source fmhy.Source, tok
 			return found, attempt
 		}
 		best = preferAttempt(best, attempt)
+	}
+
+	if ctx.Err() != nil {
+		return nil, attempt
 	}
 
 	// The static search paths did not work. Many SPAs expose a different
@@ -337,6 +498,10 @@ func fallbackSearch(ctx context.Context, client *http.Client, base string, token
 		bestLinks int
 	)
 
+	if ctx.Err() != nil {
+		return nil, "", lastCode, 0, ctx.Err().Error()
+	}
+
 	body, code, err := getBody(ctx, client, base+"/", base, cfg)
 	lastCode = code
 	if err != nil {
@@ -347,6 +512,9 @@ func fallbackSearch(ctx context.Context, client *http.Client, base string, token
 			return out, "embedded", code, links, ""
 		}
 		for _, route := range discoverSearchURLs(string(body), base, query) {
+			if ctx.Err() != nil {
+				return nil, "", lastCode, 0, ctx.Err().Error()
+			}
 			page, code, err := getBody(ctx, client, route, base, cfg)
 			if err != nil {
 				lastCode, lastErr = code, err.Error()
@@ -361,6 +529,10 @@ func fallbackSearch(ctx context.Context, client *http.Client, base string, token
 				return out, "discovered", code, links, ""
 			}
 		}
+	}
+
+	if ctx.Err() != nil {
+		return nil, "", lastCode, 0, ctx.Err().Error()
 	}
 
 	if out, ok, code, links := pstreamSearch(ctx, client, base, tokens, query, source, cfg); ok {

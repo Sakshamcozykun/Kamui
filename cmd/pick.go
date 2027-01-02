@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sakshamcozykun/kamui/internal/fmhy"
 	"github.com/sakshamcozykun/kamui/internal/player"
 	"github.com/sakshamcozykun/kamui/internal/search"
 )
@@ -20,6 +21,7 @@ import (
 var (
 	pickLang    string
 	pickQuality string
+	pickMax     int
 )
 
 // checkedResult pairs a search result with stream extraction outcome.
@@ -43,6 +45,7 @@ func init() {
 	rootCmd.AddCommand(selectCmd)
 	selectCmd.Flags().StringVar(&pickLang, "lang", "", "preferred language")
 	selectCmd.Flags().StringVar(&pickQuality, "quality", "", "preferred quality")
+	selectCmd.Flags().IntVar(&pickMax, "max", 0, "maximum number of sources to search (0 = all)")
 }
 
 // runSelect searches, lets user pick, asks quality/language, returns URL.
@@ -52,58 +55,35 @@ func runSelect(title string) error {
 		return fmt.Errorf("usage: kamui select <title>")
 	}
 	fmt.Fprintf(os.Stderr, "searching for %q...\n", title)
-	all, err := loadSources()
-	if err != nil {
-		return err
-	}
-
-	// Search enough sources to find multiple providers across different sites.
-	searchSources := all
-	const maxSearchSources = 200
-	if len(searchSources) > maxSearchSources {
-		searchSources = searchSources[:maxSearchSources]
-	}
-
-	stats := search.Stats{
-		Sources:  len(all),
-		Selected: len(searchSources),
-	}
-	opts := zeroResultOptions{
-		Command: "pick",
-		Query:   title,
-		Lang:    pickLang,
-		Quality: pickQuality,
-	}
-
-	alive := probeAliveSources(searchSources, false)
-	stats.Alive = len(alive)
-	if len(alive) == 0 {
-		if stats.Sources > 0 || stats.Selected > 0 {
-			printZeroResultReport(os.Stderr, opts, stats)
-		}
-		return fmt.Errorf("no live sources found; run 'kamui probe --refresh' first")
-	}
-	fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
 
 	cfg := search.DefaultConfig()
 	cfg.Workers = 12
 	cfg.Timeout = 8 * time.Second
 	cfg.Limit = 20
-	results, attempts := search.Run(context.Background(), alive, title, cfg)
-	if len(results) == 0 {
-		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
-		cfg.Timeout = 15 * time.Second
-		retryCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		results, attempts = search.Run(retryCtx, searchSources, title, cfg)
-		cancel()
+	opts := zeroResultOptions{
+		Command: "pick",
+		Query:   title,
+		Max:     pickMax,
+		Lang:    pickLang,
+		Quality: pickQuality,
 	}
-	attemptStats := search.SummarizeAttempts(attempts)
-	stats.Searched = attemptStats.Searched
-	stats.Parsed = attemptStats.Parsed
-	stats.Matched = attemptStats.Matched
-	stats.Filtered = len(results)
+	report, err := videoWaveSearch(cachedSearchRequest{
+		Query:  title,
+		Max:    pickMax,
+		Config: cfg,
+		OnSearch: func(_ []fmhy.Source, alive []fmhy.Source) {
+			fmt.Fprintf(os.Stderr, "searching %d live sites...\n", len(alive))
+		},
+	})
+	if err != nil {
+		if report.Stats.Sources > 0 || report.Stats.Selected > 0 {
+			printZeroResultReport(os.Stderr, opts, report.Stats)
+		}
+		return err
+	}
+	results := report.Results
 	if len(results) == 0 {
-		printZeroResultReport(os.Stderr, opts, stats)
+		printZeroResultReport(os.Stderr, opts, report.Stats)
 		return fmt.Errorf("no results for %q", title)
 	}
 

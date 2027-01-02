@@ -21,12 +21,14 @@ const DefaultCacheTTL = 10 * time.Minute
 // incompatible queries (for example, different --section, --max, or --limit
 // options, or deduped vs un-deduped commands) do not collide in the cache.
 type CacheScope struct {
-	Command   string `json:"command,omitempty"`
-	Section   string `json:"section,omitempty"`
-	Max       int    `json:"max,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	NoDedupe  bool   `json:"no_dedupe,omitempty"`
-	Catalogue string `json:"-"` // compared against the stored entry, not hashed into the filename
+	Command     string `json:"command,omitempty"`
+	Section     string `json:"section,omitempty"`
+	Max         int    `json:"max,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+	NoDedupe    bool   `json:"no_dedupe,omitempty"`
+	MovieFilter bool   `json:"movie_filter,omitempty"`
+	MovieYear   int    `json:"movie_year,omitempty"`
+	Catalogue   string `json:"-"` // compared against the stored entry, not hashed into the filename
 }
 
 type cacheEntry struct {

@@ -44,34 +44,48 @@ func init() {
 	searchCmd.Flags().IntVar(&searchWorkers, "workers", 32, "how many sites to search at once")
 	searchCmd.Flags().DurationVar(&searchTimeout, "timeout", 8*time.Second, "per-request timeout")
 	searchCmd.Flags().IntVar(&searchLimit, "limit", 25, "maximum results to show")
-	searchCmd.Flags().IntVar(&searchMax, "max", 0, "only use the first N sources (0 = all)")
+	searchCmd.Flags().IntVar(&searchMax, "max", 0, "maximum number of sources to search (0 = all)")
 	searchCmd.Flags().BoolVar(&searchDebug, "debug", false, "show what each site did")
 	searchCmd.Flags().BoolVar(&searchJSON, "json", false, "print raw JSON instead of a table")
 }
 
 type cachedSearchRequest struct {
-	Command    string
-	Query      string
-	Section    string
-	Max        int
-	SourceCap  int
-	Refresh    bool
-	Config     search.Config
-	OnLoading  func()
-	OnChecking func(sources []fmhy.Source)
-	OnSearch   func(sources, alive []fmhy.Source)
+	Command     string
+	Query       string
+	Section     string
+	Max         int
+	MovieFilter bool
+	MovieYear   int
+	Refresh     bool
+	Config      search.Config
+	Context     context.Context
+	Budget      time.Duration
+	RetryBudget time.Duration
+	ShouldStop  func(results []search.Result) bool
+	OnLoading   func()
+	OnChecking  func(sources []fmhy.Source)
+	OnSearch    func(sources, alive []fmhy.Source)
+}
+
+// selectVideoSources filters video sources by section and orders them starred
+// first, applying max when positive (0 = all). Shared by select, play, and
+// search.
+func selectVideoSources(all []fmhy.Source, section string, max int) []fmhy.Source {
+	return search.SelectSources(filter(all, section, false), max)
 }
 
 func cachedVideoSearch(req cachedSearchRequest) (search.Report, error) {
 	cache := newSearchCache()
 	dir := cacheDir()
 	scope := search.CacheScope{
-		Command:   req.Command,
-		Section:   req.Section,
-		Max:       req.Max,
-		Limit:     req.Config.Limit,
-		NoDedupe:  req.Config.NoDedupe,
-		Catalogue: catalogueFingerprint(dir),
+		Command:     req.Command,
+		Section:     req.Section,
+		Max:         req.Max,
+		Limit:       req.Config.Limit,
+		NoDedupe:    req.Config.NoDedupe,
+		MovieFilter: req.MovieFilter,
+		MovieYear:   req.MovieYear,
+		Catalogue:   catalogueFingerprint(dir),
 	}
 	if req.Refresh {
 		_ = cache.Delete(scope, req.Query)
@@ -79,10 +93,26 @@ func cachedVideoSearch(req cachedSearchRequest) (search.Report, error) {
 		fmt.Fprintf(os.Stderr, "using cached results from %s\n", search.FormatAge(age))
 		return search.Report{
 			Results: cached,
+			Cached:  true,
 			Stats:   search.Stats{Matched: len(cached), Filtered: len(cached)},
 		}, nil
 	}
 
+	report, err := videoWaveSearch(req)
+	if err != nil {
+		return report, err
+	}
+
+	if len(report.Results) > 0 {
+		scope.Catalogue = catalogueFingerprint(dir)
+		if err := cache.Save(scope, req.Query, report.Results); err != nil {
+			fmt.Fprintf(os.Stderr, "kamui: could not cache search results: %v\n", err)
+		}
+	}
+	return report, nil
+}
+
+func videoWaveSearch(req cachedSearchRequest) (search.Report, error) {
 	if req.OnLoading != nil {
 		req.OnLoading()
 	}
@@ -90,14 +120,7 @@ func cachedVideoSearch(req cachedSearchRequest) (search.Report, error) {
 	if err != nil {
 		return search.Report{}, err
 	}
-	sources := filter(all, req.Section, false)
-	if req.Max > 0 && len(sources) > req.Max {
-		sources = sources[:req.Max]
-	}
-	if req.SourceCap > 0 && len(sources) > req.SourceCap {
-		sources = sources[:req.SourceCap]
-	}
-
+	sources := selectVideoSources(all, req.Section, req.Max)
 	stats := search.Stats{
 		Sources:  len(all),
 		Selected: len(sources),
@@ -109,27 +132,62 @@ func cachedVideoSearch(req cachedSearchRequest) (search.Report, error) {
 	if req.OnChecking != nil {
 		req.OnChecking(sources)
 	}
-	alive := probeAliveSources(sources, req.Refresh)
-	stats.Alive = len(alive)
-	if len(alive) == 0 {
-		return search.Report{Stats: stats}, fmt.Errorf("no live sources found; run 'kamui probe --refresh' first")
+
+	parentCtx := req.Context
+	if parentCtx == nil {
+		parentCtx = context.Background()
 	}
-	if req.OnSearch != nil {
-		req.OnSearch(sources, alive)
+	fastBudget := req.Budget
+	if fastBudget <= 0 {
+		fastBudget = 45 * time.Second
+	}
+	searchCtx, cancel := context.WithTimeout(parentCtx, fastBudget)
+	defer cancel()
+
+	needRefresh := req.Refresh
+	totalAlive := 0
+	cfg := req.Config
+	if cfg.Transport == nil && searchTransport != nil {
+		cfg.Transport = searchTransport
+	}
+	cfg.ShouldStop = req.ShouldStop
+	cfg.PrepareWave = func(waveCtx context.Context, wave []fmhy.Source) ([]fmhy.Source, error) {
+		refreshWave := needRefresh
+		needRefresh = false
+		alive, err := probeAliveWave(waveCtx, wave, refreshWave)
+		if err != nil {
+			return nil, err
+		}
+		totalAlive += len(alive)
+		if len(alive) > 0 && req.OnSearch != nil {
+			req.OnSearch(wave, alive)
+		}
+		return alive, nil
 	}
 
-	cfg := req.Config
-	searchCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	results, attempts := search.Run(searchCtx, alive, req.Query, cfg)
-	// Fast searches often miss slow sites. If there are no matches, retry the
-	// full selected set with a longer per-request timeout, including sites the
-	// quick availability probe classified as dead.
-	if len(results) == 0 {
+	results, attempts := search.RunWaves(searchCtx, sources, req.Query, cfg)
+	stats.Alive = totalAlive
+	if len(results) == 0 && totalAlive == 0 && searchCtx.Err() == nil && parentCtx.Err() == nil {
+		return search.Report{Stats: stats}, fmt.Errorf("no live sources found; run 'kamui probe --refresh' first")
+	}
+
+	// Fast searches often miss slow sites. If there are no matches and the
+	// search budget allows it, retry the selected waves with a longer
+	// per-request timeout, including sites the quick probe classified as dead.
+	if len(results) == 0 && parentCtx.Err() == nil && !(req.Budget > 0 && searchCtx.Err() != nil) {
 		fmt.Fprintln(os.Stderr, "no matches yet; retrying sources with a 15s timeout...")
-		cfg.Timeout = 15 * time.Second
-		retryCtx, cancelRetry := context.WithTimeout(context.Background(), 2*time.Minute)
-		results, attempts = search.Run(retryCtx, sources, req.Query, cfg)
+		retryBudget := req.RetryBudget
+		if retryBudget <= 0 {
+			retryBudget = 2 * time.Minute
+		}
+		retryCfg := req.Config
+		if retryCfg.Transport == nil && searchTransport != nil {
+			retryCfg.Transport = searchTransport
+		}
+		retryCfg.Timeout = 15 * time.Second
+		retryCfg.ShouldStop = req.ShouldStop
+		retryCtx, cancelRetry := context.WithTimeout(parentCtx, retryBudget)
+		results, attempts = search.RunWaves(retryCtx, sources, req.Query, retryCfg)
 		cancelRetry()
 	}
 
@@ -138,13 +196,6 @@ func cachedVideoSearch(req cachedSearchRequest) (search.Report, error) {
 	stats.Parsed = attemptStats.Parsed
 	stats.Matched = attemptStats.Matched
 	stats.Filtered = len(results)
-
-	if len(results) > 0 {
-		scope.Catalogue = catalogueFingerprint(dir)
-		if err := cache.Save(scope, req.Query, results); err != nil {
-			fmt.Fprintf(os.Stderr, "kamui: could not cache search results: %v\n", err)
-		}
-	}
 	return search.Report{Results: results, Attempts: attempts, Stats: stats}, nil
 }
 
@@ -154,8 +205,6 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("usage: kamui search [flags] <title>")
 	}
 
-	// Search enough sources to find cross-provider diversity.
-	const maxSearchSources = 200
 	cfg := search.DefaultConfig()
 	cfg.Workers = searchWorkers
 	cfg.Timeout = searchTimeout
@@ -167,13 +216,12 @@ func runSearch(cmd *cobra.Command, args []string) error {
 	}
 
 	report, err := cachedVideoSearch(cachedSearchRequest{
-		Command:   "search",
-		Query:     query,
-		Section:   searchSection,
-		Max:       searchMax,
-		SourceCap: maxSearchSources,
-		Refresh:   searchRefresh,
-		Config:    cfg,
+		Command: "search",
+		Query:   query,
+		Section: searchSection,
+		Max:     searchMax,
+		Refresh: searchRefresh,
+		Config:  cfg,
 		OnLoading: func() {
 			fmt.Fprintf(os.Stderr, "loading source catalogue for %q...\n", query)
 		},
@@ -205,8 +253,8 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if searchDebug && len(report.Results) > 0 {
-		printSearchDebug(os.Stderr, report.Stats, report.Attempts, false)
+	if searchDebug && (len(report.Results) > 0 || report.Cached) {
+		printSearchDebug(os.Stderr, report, false)
 	} else if searchDebug {
 		printSearchAttempts(os.Stderr, report.Attempts)
 	}
@@ -229,14 +277,20 @@ func runSearch(cmd *cobra.Command, args []string) error {
 }
 
 func aliveSources(sources []fmhy.Source, refresh bool) ([]fmhy.Source, error) {
-	out := probeAliveSources(sources, refresh)
+	out, err := probeAliveWave(context.Background(), sources, refresh)
+	if err != nil {
+		return nil, err
+	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no live sources found; run 'kamui probe --refresh' first")
 	}
 	return out, nil
 }
 
-func probeAliveSources(sources []fmhy.Source, refresh bool) []fmhy.Source {
+func probeAliveWave(ctx context.Context, sources []fmhy.Source, refresh bool) ([]fmhy.Source, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	path := ""
 	if dir := cacheDir(); dir != "" {
 		path = filepath.Join(dir, "probe.json")
@@ -244,13 +298,15 @@ func probeAliveSources(sources []fmhy.Source, refresh bool) []fmhy.Source {
 
 	results, ok := probe.Load(path, probeTTL)
 	if !ok || refresh {
-		// No usable cache — probe all sources fresh.
+		// No usable cache — probe this batch fresh.
 		cfg := probe.DefaultConfig()
-		results = probe.Run(context.Background(), sources, cfg)
-		if err := probe.Save(path, results); err != nil {
-			fmt.Fprintf(os.Stderr, "kamui: could not cache probe results: %v\n", err)
+		results = probe.Run(ctx, sources, cfg)
+		if ctx.Err() == nil {
+			if err := probe.Save(path, results); err != nil {
+				fmt.Fprintf(os.Stderr, "kamui: could not cache probe results: %v\n", err)
+			}
+			_ = newSearchCache().Invalidate()
 		}
-		_ = newSearchCache().Invalidate()
 	} else {
 		// Cache exists but may not cover all sources. Probe any missing ones.
 		cachedByHost := make(map[string]probe.Result, len(results))
@@ -269,10 +325,18 @@ func probeAliveSources(sources []fmhy.Source, refresh bool) []fmhy.Source {
 			cfg := probe.DefaultConfig()
 			cfg.Timeout = 12 * time.Second // some sites (movy.sx) are slow
 			cfg.Workers = 16
-			newResults := probe.Run(context.Background(), missing, cfg)
-			results = append(results, newResults...)
-			if err := probe.Save(path, results); err != nil {
-				fmt.Fprintf(os.Stderr, "kamui: could not cache probe results: %v\n", err)
+			newResults := probe.Run(ctx, missing, cfg)
+			if ctx.Err() == nil {
+				results = append(results, newResults...)
+				if err := probe.Save(path, results); err != nil {
+					fmt.Fprintf(os.Stderr, "kamui: could not cache probe results: %v\n", err)
+				}
+			} else {
+				for _, r := range newResults {
+					if r.Status == probe.Alive || r.Status == probe.Blocked || r.Code > 0 {
+						results = append(results, r)
+					}
+				}
 			}
 		}
 	}
@@ -284,13 +348,13 @@ func probeAliveSources(sources []fmhy.Source, refresh bool) []fmhy.Source {
 		}
 	}
 
-	out := make([]fmhy.Source, 0, len(live))
+	out := make([]fmhy.Source, 0, len(sources))
 	for _, s := range sources {
 		if live[s.Host()] {
 			out = append(out, s)
 		}
 	}
-	return out
+	return out, nil
 }
 
 type zeroResultOptions struct {
@@ -335,12 +399,24 @@ func printSearchAttempts(w io.Writer, attempts []search.Attempt) {
 	}
 }
 
-func printSearchDebug(w io.Writer, stats search.Stats, attempts []search.Attempt, hasFilter bool) {
+func printSearchDebug(w io.Writer, report search.Report, hasFilter bool) {
 	if w == nil {
 		return
 	}
-	printSearchAttempts(w, attempts)
-	fmt.Fprintln(w, formatStageCounters(stats, hasFilter))
+	if report.Cached {
+		if hasFilter {
+			if report.Stats.Matched > 0 && report.Stats.Filtered == 0 {
+				fmt.Fprintf(w, "  cached hit: %d matched title, 0 matched the title/year filter (pass --refresh to search live sites)\n", report.Stats.Matched)
+				return
+			}
+			fmt.Fprintf(w, "  cached hit: %d matched the title/year filter (pass --refresh to search live sites)\n", report.Stats.Filtered)
+			return
+		}
+		fmt.Fprintf(w, "  cached hit: %d matched (pass --refresh to search live sites)\n", report.Stats.Matched)
+		return
+	}
+	printSearchAttempts(w, report.Attempts)
+	fmt.Fprintln(w, formatStageCounters(report.Stats, hasFilter))
 }
 
 func printZeroResultReport(w io.Writer, opts zeroResultOptions, stats search.Stats) {
@@ -405,8 +481,17 @@ func suggestZeroResultCommands(opts zeroResultOptions, stats search.Stats) (tryC
 	case stats.Alive == 0 && opts.Refresh:
 		return "kamui sources", debugCmd
 	case stats.Selected < stats.Sources:
-		if opts.Command == "play" && opts.Max > 0 {
-			tryCmd = buildPlayCommand(opts, true, false)
+		if opts.Max > 0 {
+			switch opts.Command {
+			case "play":
+				tryCmd = buildPlayCommand(opts, true, false)
+			case "pick":
+				tryCmd = buildPickCommand(opts, true)
+			default:
+				tryCmd = buildSearchCommand("kamui search", opts, true, false, false, false)
+			}
+		} else if opts.Section != "" {
+			tryCmd = buildSearchCommand("kamui search", opts, false, false, true, false)
 		} else {
 			tryCmd = buildSearchCommand("kamui search", opts, true, false, false, false)
 		}
@@ -432,6 +517,22 @@ func suggestZeroResultCommands(opts zeroResultOptions, stats search.Stats) (tryC
 	default:
 		return "kamui select " + strconv.Quote(opts.Query), debugCmd
 	}
+}
+
+func buildPickCommand(opts zeroResultOptions, forceMaxZero bool) string {
+	args := make([]string, 0, 5)
+	if forceMaxZero {
+		args = append(args, "--max", "0")
+	} else if opts.Max > 0 {
+		args = append(args, "--max", strconv.Itoa(opts.Max))
+	}
+	if opts.Lang != "" {
+		args = append(args, "--lang", quoteCLIFlagValue(opts.Lang))
+	}
+	if opts.Quality != "" {
+		args = append(args, "--quality", quoteCLIFlagValue(opts.Quality))
+	}
+	return joinCLICommand("kamui select", args, opts.Query)
 }
 
 func buildCurrentDebugCommand(opts zeroResultOptions) string {
