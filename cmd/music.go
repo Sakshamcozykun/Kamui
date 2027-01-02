@@ -18,9 +18,23 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/sakshamcozykun/kamui/internal/library"
 	"github.com/sakshamcozykun/kamui/internal/player"
 	"github.com/sakshamcozykun/kamui/internal/watch"
 	"github.com/spf13/cobra"
+)
+
+var (
+	musicFavJSONFlag bool
+	musicFavAllFlag  bool
+
+	// Package hooks replaced in tests for deterministic offline execution.
+	musicLookPath     = player.LookPathTool
+	musicSearchTracks = searchTracks
+	musicResolveTrack = extractTrackMetadata
+	musicPlaySingle   = playSingleTrack
+	musicPlayPlaylist = playTrackPlaylist
+	musicOpenStore    = library.New
 )
 
 var musicCmd = &cobra.Command{
@@ -40,13 +54,9 @@ Keys during playback:
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.TrimSpace(strings.Join(args, " "))
 		input := bufio.NewReader(os.Stdin)
-		mpvPath, err := player.LookPathTool("mpv")
+		mpvPath, ytDLPPath, err := requireMusicTools()
 		if err != nil {
-			return fmt.Errorf("mpv is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
-		}
-		ytDLPPath, err := player.LookPathTool("yt-dlp")
-		if err != nil {
-			return fmt.Errorf("yt-dlp is required for music search; install it and ensure it is on PATH (run 'kamui doctor')")
+			return err
 		}
 
 		playURL := query
@@ -117,105 +127,125 @@ Keys during playback:
 		console := player.OpenConsole()
 		visualize := shouldVisualize(musicVizFlag, os.Stdout)
 		cs := &coverState{}
-		makeRenderer := func(fallback string, covers []string) player.AudioRenderer {
-			if !visualize {
-				return nil
-			}
-			return newVizRenderer(os.Stdout, fallback, covers, cs)
-		}
-
 		if radio {
-			// Resolve every queued track up front so mpv receives direct
-			// stream URLs with the headers YouTube requires.
-			streams := resolveRadioStreams(ctx, ytDLPPath, radioTracks)
+			return playTrackPlaylist(ctx, mpvPath, ytDLPPath, radioTracks, title, console, visualize, cs)
+		}
+		return playSingleTrack(ctx, mpvPath, ytDLPPath, playURL, title, coverURL, console, visualize, cs)
+	},
+}
+
+func requireMusicTools() (mpvPath, ytDLPPath string, err error) {
+	mpvPath, err = musicLookPath("mpv")
+	if err != nil {
+		return "", "", fmt.Errorf("mpv is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
+	}
+	ytDLPPath, err = musicLookPath("yt-dlp")
+	if err != nil {
+		return "", "", fmt.Errorf("yt-dlp is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
+	}
+	return mpvPath, ytDLPPath, nil
+}
+
+func playTrackPlaylist(ctx context.Context, mpvPath, ytDLPPath string, tracks []musicTrack, fallbackTitle string, console *player.Console, visualize bool, cs *coverState) error {
+	// Resolve every queued track up front so mpv receives direct stream URLs
+	// with the headers YouTube requires.
+	streams := resolveRadioStreams(ctx, ytDLPPath, tracks)
+	if ctx.Err() != nil {
+		return nil
+	}
+	mpvArgs := append([]string{
+		"--no-video",
+		"--script-opts-append=ytdl_hook-exclude=googlevideo",
+	}, mpvNetworkArgs()...)
+	for _, stream := range streams {
+		if stream != nil && stream.HeaderFields != "" {
+			mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
+			break
+		}
+	}
+	covers := make([]string, len(tracks))
+	for i, stream := range streams {
+		covers[i] = youtubeThumbnailURL(tracks[i].ID)
+		media := tracks[i].URL
+		if stream != nil && stream.URL != "" {
+			media = stream.URL
+		}
+		mpvArgs = append(mpvArgs, player.TitledMedia(trackLabel(tracks[i]), media)...)
+	}
+	var renderer player.AudioRenderer
+	if visualize {
+		renderer = newVizRenderer(os.Stdout, fallbackTitle, covers, cs)
+	}
+	outcome, err := player.PlayAudio(ctx, player.AudioOptions{
+		MpvPath:  mpvPath,
+		Args:     mpvArgs,
+		Console:  console,
+		Renderer: renderer,
+	})
+	if outcome == player.AudioQuit || ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Direct radio streams were rejected; retrying with the alternate YouTube client...")
+		if err := playRadioPiped(ctx, mpvPath, ytDLPPath, tracks, console, visualize, cs, androidClientArgs()...); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			mpvArgs := append([]string{
-				"--no-video",
-				"--script-opts-append=ytdl_hook-exclude=googlevideo",
-			}, mpvNetworkArgs()...)
-			for _, stream := range streams {
-				if stream != nil && stream.HeaderFields != "" {
-					mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
-					break
-				}
-			}
-			radioCovers := make([]string, len(radioTracks))
-			for i, stream := range streams {
-				radioCovers[i] = youtubeThumbnailURL(radioTracks[i].ID)
-				media := radioTracks[i].URL
-				if stream != nil && stream.URL != "" {
-					media = stream.URL
-				}
-				mpvArgs = append(mpvArgs, player.TitledMedia(trackLabel(radioTracks[i]), media)...)
-			}
-			outcome, err := player.PlayAudio(ctx, player.AudioOptions{
-				MpvPath:  mpvPath,
-				Args:     mpvArgs,
-				Console:  console,
-				Renderer: makeRenderer(title, radioCovers),
-			})
-			if outcome == player.AudioQuit || ctx.Err() != nil {
-				return nil
-			}
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "Direct radio streams were rejected; retrying with the alternate YouTube client...")
-				if err := playRadioPiped(ctx, mpvPath, ytDLPPath, radioTracks, console, visualize, cs, androidClientArgs()...); err != nil {
-					if ctx.Err() != nil {
-						return nil
-					}
-					fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
-					err = playRadioPiped(ctx, mpvPath, ytDLPPath, radioTracks, console, visualize, cs)
-					if ctx.Err() != nil {
-						return nil
-					}
-					return err
-				}
-				return nil
-			}
-			return nil
-		}
-
-		// Single track: stream directly from YouTube. yt-dlp resolves the
-		// stream URL and its required HTTP headers; mpv does the streaming.
-		stream, err := extractAudioStream(ctx, ytDLPPath, playURL)
-		if err != nil {
+			fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
+			err = playRadioPiped(ctx, mpvPath, ytDLPPath, tracks, console, visualize, cs)
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
-		if title == playURL && stream.Title != "" {
-			title = stream.Title // a pasted link has no search result to name it
+	}
+	return nil
+}
+
+func playSingleTrack(ctx context.Context, mpvPath, ytDLPPath, playURL, title, coverURL string, console *player.Console, visualize bool, cs *coverState) error {
+	makeRenderer := func(fallback string) player.AudioRenderer {
+		if !visualize {
+			return nil
 		}
-		if outcome, err := playDirectAudio(ctx, mpvPath, title, stream, console, makeRenderer(title, []string{coverURL})); outcome == player.AudioQuit || ctx.Err() != nil {
+		return newVizRenderer(os.Stdout, fallback, []string{coverURL}, cs)
+	}
+	// Single track: stream directly from YouTube. yt-dlp resolves the stream
+	// URL and its required HTTP headers; mpv does the streaming.
+	stream, err := extractAudioStream(ctx, ytDLPPath, playURL)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	if title == playURL && stream.Title != "" {
+		title = stream.Title // a pasted link has no search result to name it
+	}
+	if outcome, err := playDirectAudio(ctx, mpvPath, title, stream, console, makeRenderer(title)); outcome == player.AudioQuit || ctx.Err() != nil {
+		return nil
+	} else if err != nil {
+		// Some networks reject the URLs from YouTube's default player client
+		// but accept the ones from its Android client. Let yt-dlp download
+		// through that client and pipe the audio into mpv.
+		fmt.Fprintln(os.Stderr, "Direct stream was rejected; retrying with the alternate YouTube client...")
+		opt := player.AudioOptions{
+			MpvPath:  mpvPath,
+			Console:  console,
+			Renderer: makeRenderer(title),
+		}
+		if outcome, err := playPipedAudio(ctx, ytDLPPath, playURL, title, opt, androidClientArgs()...); outcome == player.AudioQuit || ctx.Err() != nil {
 			return nil
 		} else if err != nil {
-			// Some networks reject the URLs from YouTube's default player
-			// client but accept the ones from its Android client. Let yt-dlp
-			// download through that client and pipe the audio into mpv.
-			fmt.Fprintln(os.Stderr, "Direct stream was rejected; retrying with the alternate YouTube client...")
-			opt := player.AudioOptions{
-				MpvPath:  mpvPath,
-				Console:  console,
-				Renderer: makeRenderer(title, []string{coverURL}),
-			}
-			if outcome, err := playPipedAudio(ctx, ytDLPPath, playURL, title, opt, androidClientArgs()...); outcome == player.AudioQuit || ctx.Err() != nil {
+			fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
+			opt.Renderer = makeRenderer(title)
+			_, err = playPipedAudio(ctx, ytDLPPath, playURL, title, opt)
+			if ctx.Err() != nil {
 				return nil
-			} else if err != nil {
-				fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
-				opt.Renderer = makeRenderer(title, []string{coverURL})
-				_, err = playPipedAudio(ctx, ytDLPPath, playURL, title, opt)
-				if ctx.Err() != nil {
-					return nil
-				}
-				return err
 			}
-			return nil
+			return err
 		}
-		return nil
-	},
+	}
+	return nil
 }
 
 // playDirectAudio hands a resolved URL and its headers to mpv. It is the
@@ -651,8 +681,371 @@ func isWebURL(value string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
+func extractTrackMetadata(ctx context.Context, ytDLPPath, pageURL string) (musicTrack, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+
+	args := append([]string{"--no-update", "--no-warnings", "--no-playlist"}, ytDLPNetworkArgs()...)
+	args = append(args, "--dump-single-json", "--", pageURL)
+	cmd := exec.CommandContext(ctx, ytDLPPath, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return musicTrack{}, fmt.Errorf("yt-dlp metadata lookup failed: %s", detail)
+		}
+		return musicTrack{}, fmt.Errorf("yt-dlp metadata lookup failed: %w", err)
+	}
+	return parseTrackMetadata(out, pageURL)
+}
+
+func parseTrackMetadata(data []byte, fallbackURL string) (musicTrack, error) {
+	var raw struct {
+		ID         string  `json:"id"`
+		Title      string  `json:"title"`
+		WebpageURL string  `json:"webpage_url"`
+		URL        string  `json:"url"`
+		Artist     string  `json:"artist"`
+		Uploader   string  `json:"uploader"`
+		Channel    string  `json:"channel"`
+		Duration   float64 `json:"duration"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return musicTrack{}, fmt.Errorf("parse yt-dlp track metadata: %w", err)
+	}
+	track := musicTrack{
+		ID: strings.TrimSpace(raw.ID), Title: strings.TrimSpace(raw.Title),
+		Artist: strings.TrimSpace(raw.Artist), Uploader: strings.TrimSpace(raw.Uploader),
+		Channel: strings.TrimSpace(raw.Channel), Duration: raw.Duration,
+	}
+	if track.Artist == "" {
+		track.Artist = track.Uploader
+	}
+	if track.Artist == "" {
+		track.Artist = track.Channel
+	}
+	switch {
+	case strings.TrimSpace(raw.WebpageURL) != "":
+		track.URL = strings.TrimSpace(raw.WebpageURL)
+	case strings.TrimSpace(fallbackURL) != "":
+		track.URL = strings.TrimSpace(fallbackURL)
+	case track.ID != "":
+		track.URL = "https://www.youtube.com/watch?v=" + url.QueryEscape(track.ID)
+	default:
+		track.URL = strings.TrimSpace(raw.URL)
+	}
+	if track.ID == "" {
+		track.ID = library.YoutubeIDFromURL(track.URL)
+	}
+	return track, nil
+}
+
+var musicFavoritesCmd = &cobra.Command{
+	Use:     "favorites",
+	Aliases: []string{"favourites"},
+	Short:   "Manage your favourite music tracks",
+}
+
+var musicFavoritesAddCmd = &cobra.Command{
+	Use:   "add <search terms or URL>",
+	Short: "Save a music track to your favourites",
+	Args:  cobra.MinimumNArgs(1),
+	RunE:  runMusicFavoritesAdd,
+}
+
+var musicFavoritesListCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List your favourite music tracks",
+	Args:  cobra.NoArgs,
+	RunE:  runMusicFavoritesList,
+}
+
+var musicFavoritesPlayCmd = &cobra.Command{
+	Use:   "play [index or title]",
+	Short: "Play a saved favourite track or queue all favourites",
+	Args:  cobra.ArbitraryArgs,
+	RunE:  runMusicFavoritesPlay,
+}
+
+func runMusicFavoritesAdd(cmd *cobra.Command, args []string) error {
+	query := strings.TrimSpace(strings.Join(args, " "))
+	if query == "" {
+		return fmt.Errorf("usage: kamui music favorites add <search terms or URL>")
+	}
+	store, err := musicOpenStore()
+	if err != nil {
+		return err
+	}
+	if _, err := store.MusicFavorites(); err != nil {
+		return err
+	}
+	ytDLPPath, err := musicLookPath("yt-dlp")
+	if err != nil {
+		return fmt.Errorf("yt-dlp is required to look up music tracks; install it and ensure it is on PATH (run 'kamui doctor')")
+	}
+
+	var chosen musicTrack
+	if isWebURL(query) {
+		chosen, err = musicResolveTrack(cmd.Context(), ytDLPPath, query)
+		if err != nil {
+			return err
+		}
+	} else {
+		tracks, err := musicSearchTracks(cmd.Context(), query, ytDLPPath)
+		if err != nil {
+			return err
+		}
+		if len(tracks) == 0 {
+			return fmt.Errorf("no music results for %q", query)
+		}
+		printTrackTable(os.Stderr, tracks)
+		fmt.Fprintf(os.Stderr, "Choose track (1-%d, or 0 to cancel): ", len(tracks))
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		choice, err := strconv.Atoi(strings.TrimSpace(line))
+		if err != nil || choice < 1 || choice > len(tracks) {
+			return fmt.Errorf("music selection cancelled or invalid")
+		}
+		chosen = tracks[choice-1]
+	}
+
+	added, err := store.AddMusicFavorite(toLibraryTrack(chosen))
+	if err != nil {
+		return err
+	}
+	if !added {
+		fmt.Fprintf(os.Stderr, "Already in favorites: %s\n", trackLabel(chosen))
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Added to favorites: %s\n", trackLabel(chosen))
+	return nil
+}
+
+func runMusicFavoritesList(_ *cobra.Command, _ []string) error {
+	store, err := musicOpenStore()
+	if err != nil {
+		return err
+	}
+	favs, err := store.MusicFavorites()
+	if err != nil {
+		return err
+	}
+	if musicFavJSONFlag {
+		return printMusicFavoritesJSON(favs)
+	}
+	if len(favs) == 0 {
+		fmt.Fprintln(os.Stderr, "No saved music favorites.")
+		return nil
+	}
+	tracks := make([]musicTrack, 0, len(favs))
+	for _, f := range favs {
+		tracks = append(tracks, fromLibraryTrack(f.MusicTrack))
+	}
+	printTrackTable(os.Stdout, tracks)
+	return nil
+}
+
+func printMusicFavoritesJSON(favs []library.MusicFavorite) error {
+	type favoriteJSON struct {
+		ID       string  `json:"id"`
+		Title    string  `json:"title"`
+		URL      string  `json:"url"`
+		Artist   string  `json:"artist"`
+		Channel  string  `json:"channel"`
+		Duration float64 `json:"duration"`
+		Added    string  `json:"added"`
+	}
+	out := make([]favoriteJSON, 0, len(favs))
+	for _, f := range favs {
+		added := ""
+		if !f.Added.IsZero() {
+			added = f.Added.UTC().Format(time.RFC3339)
+		}
+		out = append(out, favoriteJSON{
+			ID: f.ID, Title: f.Title, URL: f.URL,
+			Artist: f.Artist, Channel: f.Channel, Duration: f.Duration,
+			Added: added,
+		})
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+func runMusicFavoritesPlay(cmd *cobra.Command, args []string) error {
+	query := strings.TrimSpace(strings.Join(args, " "))
+	if musicFavAllFlag && query != "" {
+		return fmt.Errorf("cannot combine --all with a track query")
+	}
+	store, err := musicOpenStore()
+	if err != nil {
+		return err
+	}
+	favs, err := store.MusicFavorites()
+	if err != nil {
+		return err
+	}
+	if len(favs) == 0 {
+		return fmt.Errorf("no saved music favorites; add one with 'kamui music favorites add'")
+	}
+
+	mpvPath, ytDLPPath, err := requireMusicTools()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	console := player.OpenConsole()
+	visualize := shouldVisualize(musicVizFlag, os.Stdout)
+	cs := &coverState{}
+
+	playAll := func() error {
+		playable := make([]musicTrack, 0, len(favs))
+		for _, f := range favs {
+			t := fromLibraryTrack(f.MusicTrack)
+			if trackPageURL(t) != "" {
+				t.URL = trackPageURL(t)
+				playable = append(playable, t)
+			}
+		}
+		if len(playable) == 0 {
+			return fmt.Errorf("no playable URLs or track IDs in music favorites")
+		}
+		fmt.Fprintf(os.Stderr, "Playing %d favourites...\n", len(playable))
+		return musicPlayPlaylist(ctx, mpvPath, ytDLPPath, playable, trackLabel(playable[0]), console, visualize, cs)
+	}
+	if musicFavAllFlag {
+		return playAll()
+	}
+
+	var chosen musicTrack
+	if query == "" {
+		tracks := make([]musicTrack, 0, len(favs))
+		for _, f := range favs {
+			tracks = append(tracks, fromLibraryTrack(f.MusicTrack))
+		}
+		printTrackTable(os.Stderr, tracks)
+		fmt.Fprintf(os.Stderr, "Choose track (1-%d, 'a' for all, or 0 to cancel): ", len(tracks))
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		trimmed := strings.TrimSpace(line)
+		if strings.EqualFold(trimmed, "a") || strings.EqualFold(trimmed, "all") {
+			return playAll()
+		}
+		choice, err := strconv.Atoi(trimmed)
+		if err != nil || choice < 1 || choice > len(tracks) {
+			return fmt.Errorf("music selection cancelled or invalid")
+		}
+		chosen = tracks[choice-1]
+	} else {
+		idx, err := resolveFavoriteMatch(favs, query)
+		if err != nil {
+			return err
+		}
+		chosen = fromLibraryTrack(favs[idx].MusicTrack)
+	}
+
+	playURL := trackPageURL(chosen)
+	if playURL == "" {
+		return fmt.Errorf("favorite %q has no URL or track ID", trackLabel(chosen))
+	}
+	fmt.Fprintf(os.Stderr, "Playing %s...\n", trackLabel(chosen))
+	return musicPlaySingle(ctx, mpvPath, ytDLPPath, playURL, trackLabel(chosen), youtubeThumbnailURL(chosen.ID), console, visualize, cs)
+}
+
+func resolveFavoriteMatch(favs []library.MusicFavorite, query string) (int, error) {
+	query = strings.TrimSpace(query)
+	queryID := library.YoutubeIDFromURL(query)
+	var matches []int
+	for i, f := range favs {
+		label := trackLabel(fromLibraryTrack(f.MusicTrack))
+		if (f.ID != "" && (f.ID == query || (queryID != "" && f.ID == queryID))) ||
+			(f.URL != "" && f.URL == query) ||
+			(f.Title != "" && strings.EqualFold(f.Title, query)) ||
+			(label != "" && strings.EqualFold(label, query)) {
+			matches = append(matches, i)
+		}
+	}
+	if len(matches) == 0 {
+		if n, err := strconv.Atoi(query); err == nil && n >= 1 && n <= len(favs) {
+			return n - 1, nil
+		}
+		low := strings.ToLower(query)
+		for i, f := range favs {
+			label := trackLabel(fromLibraryTrack(f.MusicTrack))
+			if strings.Contains(strings.ToLower(f.Title), low) ||
+				strings.Contains(strings.ToLower(label), low) ||
+				strings.Contains(strings.ToLower(f.Artist), low) ||
+				strings.Contains(strings.ToLower(f.Channel), low) {
+				matches = append(matches, i)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return -1, fmt.Errorf("%q: no matching favorite", query)
+	}
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	fmt.Fprintf(os.Stderr, "%q matches multiple favorites:\n", query)
+	matched := make([]musicTrack, 0, len(matches))
+	for _, idx := range matches {
+		matched = append(matched, fromLibraryTrack(favs[idx].MusicTrack))
+	}
+	printTrackTable(os.Stderr, matched)
+	return -1, fmt.Errorf("%q matches multiple favorites; be more specific", query)
+}
+
+func trackPageURL(t musicTrack) string {
+	if id := strings.TrimSpace(t.ID); id != "" {
+		return "https://www.youtube.com/watch?v=" + url.QueryEscape(id)
+	}
+	return strings.TrimSpace(t.URL)
+}
+
+func toLibraryTrack(t musicTrack) library.MusicTrack {
+	artist := strings.TrimSpace(t.Artist)
+	if artist == "" {
+		artist = strings.TrimSpace(t.Uploader)
+	}
+	if artist == "" {
+		artist = strings.TrimSpace(t.Channel)
+	}
+	channel := strings.TrimSpace(t.Channel)
+	if channel == "" {
+		channel = strings.TrimSpace(t.Uploader)
+	}
+	pageURL := strings.TrimSpace(t.URL)
+	if id := strings.TrimSpace(t.ID); id != "" && (pageURL == "" || strings.Contains(pageURL, "googlevideo.com")) {
+		pageURL = "https://www.youtube.com/watch?v=" + url.QueryEscape(id)
+	}
+	return library.MusicTrack{
+		ID: strings.TrimSpace(t.ID), Title: strings.TrimSpace(t.Title),
+		URL: pageURL, Artist: artist, Channel: channel, Duration: t.Duration,
+	}
+}
+
+func fromLibraryTrack(t library.MusicTrack) musicTrack {
+	pageURL := t.URL
+	if pageURL == "" && t.ID != "" {
+		pageURL = "https://www.youtube.com/watch?v=" + url.QueryEscape(t.ID)
+	}
+	return musicTrack{
+		ID: t.ID, Title: t.Title, URL: pageURL,
+		Artist: t.Artist, Uploader: t.Channel, Channel: t.Channel, Duration: t.Duration,
+	}
+}
+
 func init() {
 	musicCmd.Flags().BoolVar(&musicVizFlag, "visualize", true, "Show an inline audio-reactive terminal visualizer and now-playing bar")
 	musicCmd.Flags().BoolVar(&musicVizFlag, "viz", true, "Alias for --visualize")
+	musicFavoritesListCmd.Flags().BoolVar(&musicFavJSONFlag, "json", false, "Print raw JSON instead of a table")
+	musicFavoritesPlayCmd.Flags().BoolVar(&musicFavAllFlag, "all", false, "Play all saved favourites as a queue")
+	musicFavoritesPlayCmd.Flags().BoolVar(&musicVizFlag, "visualize", true, "Show an inline audio-reactive terminal visualizer and now-playing bar")
+	musicFavoritesPlayCmd.Flags().BoolVar(&musicVizFlag, "viz", true, "Alias for --visualize")
+	musicFavoritesCmd.AddCommand(musicFavoritesAddCmd, musicFavoritesListCmd, musicFavoritesPlayCmd)
+	musicCmd.AddCommand(musicFavoritesCmd)
 	rootCmd.AddCommand(musicCmd)
 }

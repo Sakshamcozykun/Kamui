@@ -89,7 +89,7 @@ Of the play flags, `--max` and `--subtitle` take effect. `--workers`, `--timeout
 
 - **Anime:** `anime.Client` searches and resolves episodes from miruro.cx, and `player.Binge` plays them in one `mpv` window over JSON IPC, preparing the next episode in the background. `watch.History` stores progress. When the site cannot serve the request, `cmd` falls back to the anime link search. `--print` and `--m3u` output stream URLs instead of playing.
 - **Manga:** `manga.Search` queries MangaDex, MangaPill and MangaKatana. Chapters open in a browser reader served on `127.0.0.1`, or in the terminal with `--terminal`.
-- **Music:** `yt-dlp` finds tracks and `player.PlayAudio` plays them, with `internal/visualizer` drawing the display.
+- **Music:** `yt-dlp` finds tracks and `player.PlayAudio` plays them, with `internal/visualizer` drawing the display. `library.Store` stores `music.favorites` in `library.json` for `kamui music favorites`.
 
 ## Package map
 
@@ -104,7 +104,7 @@ Of the play flags, `--max` and `--subtitle` take effect. `--workers`, `--timeout
 | `internal/movie` | `movie.Resolve`, `Target`, `Playback`, `Provider` | Native movie streams for `play` |
 | `internal/stream` | `stream.Registry`, `Resolver`, `DirectMedia`, `YtDlpPlatform` | URL resolvers for `stream` |
 | `internal/player` | `Play`, `player.PlayPage`, `Extract`, `Binge`, `PlayAudio`, `LookPathTool` | `mpv` and `yt-dlp` control |
-| `internal/library` | `library.Store` (`Add`, `Remove`, `List`) | Watchlist and title history |
+| `internal/library` | `library.Store` (`Add`, `Remove`, `List`, `MusicFavorites`, `AddMusicFavorite`), `YoutubeIDFromURL` | Watchlist, title history, and `music.favorites` |
 | `internal/watch` | `History`, `Load`, `Path` | Anime progress, player tweaks, volume |
 | `internal/anime` | `anime.Client` (`Search`, `Load`, `Resolve`) | miruro.cx client |
 | `internal/manga` | `Provider`, `Search`, `DefaultProviders` | Manga providers |
@@ -127,7 +127,7 @@ Kamui uses a `kamui` folder inside Go's `os.UserConfigDir()` and `os.UserCacheDi
 Config directory:
 
 - `config.json`: the OMDb key, written by `kamui poster`.
-- `library.json`: the watchlist and title history.
+- `library.json`: the watchlist, title history, and `music.favorites`.
 - `watch.json`: anime progress, tweaks and volume. `KAMUI_WATCH_FILE` overrides its path.
 
 Cache directory:
@@ -208,7 +208,7 @@ CI runs `go test ./...` and `go build ./...` on Ubuntu and Windows. It has no st
 
 | Kind | What it covers | What it needs |
 | --- | --- | --- |
-| Unit tests | Wiki parsing and dedupe, extras, resolver matching, title matching, movie filtering, section selectors, routing, prompts, visualizer, watch history | No network or external program |
+| Unit tests | Wiki parsing and dedupe, extras, resolver matching, title matching, movie filtering, section selectors, routing, prompts, visualizer, watch history, library store, music favorites | No network or external program |
 | `httptest` servers | Probe, search and P-Stream, IMDb search, movie resolver, anime client, manga providers, manga reader and page cache, self-update, adapter | A local server only |
 | Fake `mpv` IPC | `fakeMpv` answers JSON IPC over `net.Pipe` | No `mpv` |
 | Fake `mpv` binary | `TestPlayAudioLeavesTerminalToMpvWithoutIPC` re-runs the test binary as an `mpv` without IPC | No `mpv` |
@@ -219,6 +219,6 @@ CI runs `go test ./...` and `go build ./...` on Ubuntu and Windows. It has no st
 
 Tests point code at local servers through fields or package variables, such as `imdb`'s `endpoint`, `vidSrcSH.base`, `anime.Client.BaseURL` and a manga provider's `baseURL`. In `cmd`, function variables such as `runTitle`, `animeCatalogue`, `animeBinge` and `browserStart` replace side effects.
 
-There are no direct tests for `fmhy.Client.Fetch` or the `library.Store` methods.
+There are no direct tests for `fmhy.Client.Fetch`.
 
 New parsing or ranking logic should come with a test.

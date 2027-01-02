@@ -218,6 +218,7 @@ install playback tools when you need movie, anime, or music playback.
 | `kamui manga <title>` | Find manga and read it in a local browser reader |
 | `kamui book <title>` | Search ebooks, PDFs, and light/web novels, then open a result |
 | `kamui music <query>` | Search music, play a track, or start a radio mix |
+| `kamui music favorites add\|list\|play` | Save, list, or play favourite music tracks |
 | `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch/Dailymotion page |
 | `kamui sources` | List catalogue sources by section |
 | `kamui probe` | Check source reachability and cache the results |
@@ -242,7 +243,7 @@ install playback tools when you need movie, anime, or music playback.
 | `--starred` | `sources` | Show hand-picked sources only |
 | `--refresh` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Re-probe sites or ignore cached results |
 | `--limit N` | `search`, `anime`, `manga`, `book` | Maximum results to show |
-| `--json` | `search`, `sources`, `probe`, `anime`, `manga`, `book`, `library watchlist`, `library history` | Print raw JSON instead of a table or list |
+| `--json` | `search`, `sources`, `probe`, `anime`, `manga`, `book`, `library watchlist`, `library history`, `music favorites list` | Print raw JSON instead of a table or list |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
 | `--debug` | `play`, `search`, `anime`, `manga`, `book` | Show what each site did |
 
@@ -421,8 +422,12 @@ audio keeps going without another prompt.
 
 ```sh
 kamui music "daft punk"
-kamui music --viz=false "daft punk"   # plain now-playing line, no visualizer
+kamui music --viz=false "daft punk"          # plain now-playing line, no visualizer
 kamui music "https://www.youtube.com/watch?v=..."
+kamui music favorites add "daft punk"        # save a track to music.favorites
+kamui music favorites add "https://youtu.be/…"
+kamui music favorites list [--json]          # list favourites (or emit JSON)
+kamui music favorites play [index|title]     # play one favourite, or --all
 ```
 
 Playback shows an inline terminal music visualizer with audio-reactive
