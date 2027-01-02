@@ -219,6 +219,6 @@ CI runs `go test ./...` and `go build ./...` on Ubuntu and Windows. It has no st
 
 Tests point code at local servers through fields or package variables, such as `imdb`'s `endpoint`, `vidSrcSH.base`, `anime.Client.BaseURL` and a manga provider's `baseURL`. In `cmd`, function variables such as `runTitle`, `animeCatalogue`, `animeBinge` and `browserStart` replace side effects.
 
-There are no direct tests for `fmhy.Client.Fetch`, the `library.Store` methods, `player.Extract` or `player.PlayPage`.
+There are no direct tests for `fmhy.Client.Fetch` or the `library.Store` methods.
 
 New parsing or ranking logic should come with a test.
