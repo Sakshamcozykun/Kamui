@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -399,6 +400,10 @@ func (v *vizRenderer) requestCover(nextURL string) {
 		v.cs.suppressedURL = ""
 	}
 	if !alreadyCached && !fetchInProgress {
+		if !canFetchInlineCover(v.out) {
+			v.cs.mu.Unlock()
+			return
+		}
 		v.cs.fetchingURL = nextURL
 	}
 	v.cs.mu.Unlock()
@@ -455,10 +460,20 @@ func (v *vizRenderer) applyReadyCover(rows, vizLines, width int) {
 // youtubeThumbnailURL returns the letterbox-free 16:9 thumbnail URL for a YouTube video ID.
 func youtubeThumbnailURL(videoID string) string {
 	id := strings.TrimSpace(videoID)
-	if id == "" {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\?#`) {
 		return ""
 	}
-	return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg"
+	return "https://i.ytimg.com/vi/" + url.PathEscape(id) + "/mqdefault.jpg"
+}
+
+func canFetchInlineCover(out *os.File) bool {
+	if musicNoArtFlag || out == nil || os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	if resolvePosterMode(posterModeFlag, os.Getenv("KAMUI_POSTER_MODE"), os.Getenv("GOIMG_PROTOCOL"), true).Mode == posterModeNone {
+		return false
+	}
+	return term.IsTerminal(int(out.Fd()))
 }
 
 // fetchTrackCover renders inline album art into memory via goimg, trims extra
@@ -467,10 +482,7 @@ func youtubeThumbnailURL(videoID string) string {
 // payload bytes untouched.
 func fetchTrackCover(coverURL string, out *os.File) coverResult {
 	res := coverResult{url: coverURL}
-	if coverURL == "" || out == nil || os.Getenv("NO_COLOR") != "" {
-		return res
-	}
-	if !term.IsTerminal(int(out.Fd())) {
+	if coverURL == "" || !canFetchInlineCover(out) {
 		return res
 	}
 	cfg := posterConfig()
