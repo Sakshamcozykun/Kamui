@@ -18,15 +18,31 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/sakshamcozykun/kamui/internal/library"
 	"github.com/sakshamcozykun/kamui/internal/player"
 	"github.com/sakshamcozykun/kamui/internal/watch"
 	"github.com/spf13/cobra"
+)
+
+var (
+	musicResumeFlag bool
+	musicJSONFlag   bool
+
+	// Package hooks replaced in tests for deterministic offline execution.
+	musicLookPath       = player.LookPathTool
+	musicSearchTracks   = searchTracks
+	musicGetRadioTracks = getRadioTracks
+	musicPlayQueue      = playRadioQueue
+	musicOpenStore      = library.New
 )
 
 var musicCmd = &cobra.Command{
 	Use:   "music <search terms or URL>",
 	Short: "Find and play music with yt-dlp and mpv",
 	Long: `Find and play music or similar-song radio with yt-dlp and mpv.
+
+Radio queues and their position are saved in the library store so you can
+pick up where you left off with --resume (or inspect it with --resume --json).
 
 Playback shows an inline terminal visualizer with live track title,
 progress bar, queue position, and optional album art. Pass --viz=false
@@ -36,17 +52,26 @@ Keys during playback:
   space / p   Pause or resume
   n           Next track (radio queue)
   q / Ctrl+C  Quit`,
-	Args: cobra.MinimumNArgs(1),
+	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.TrimSpace(strings.Join(args, " "))
-		input := bufio.NewReader(os.Stdin)
-		mpvPath, err := player.LookPathTool("mpv")
-		if err != nil {
-			return fmt.Errorf("mpv is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
+		if musicResumeFlag && query != "" {
+			return fmt.Errorf("cannot combine --resume with a search query or URL")
 		}
-		ytDLPPath, err := player.LookPathTool("yt-dlp")
+		if musicJSONFlag && !musicResumeFlag {
+			return fmt.Errorf("--json requires --resume")
+		}
+		if musicResumeFlag {
+			return resumeMusicQueue(cmd.Context(), musicJSONFlag)
+		}
+		if query == "" {
+			return fmt.Errorf("usage: kamui music <search terms or URL> (or --resume)")
+		}
+
+		input := bufio.NewReader(os.Stdin)
+		mpvPath, ytDLPPath, err := requireMusicTools()
 		if err != nil {
-			return fmt.Errorf("yt-dlp is required for music search; install it and ensure it is on PATH (run 'kamui doctor')")
+			return err
 		}
 
 		playURL := query
@@ -55,7 +80,7 @@ Keys during playback:
 		radio := false
 		var radioTracks []musicTrack
 		if !isWebURL(query) {
-			tracks, err := searchTracks(cmd.Context(), query, ytDLPPath)
+			tracks, err := musicSearchTracks(cmd.Context(), query, ytDLPPath)
 			if err != nil {
 				return err
 			}
@@ -67,14 +92,17 @@ Keys during playback:
 				artist, _ := input.ReadString('\n')
 				artist = strings.TrimSpace(artist)
 				if artist != "" {
-					tracks, err = searchTracks(cmd.Context(), artist+" "+query, ytDLPPath)
+					tracks, err = musicSearchTracks(cmd.Context(), artist+" "+query, ytDLPPath)
 					if err != nil {
 						return err
+					}
+					if len(tracks) == 0 {
+						return fmt.Errorf("no music results for %q", artist+" "+query)
 					}
 				}
 			}
 			printTrackTable(os.Stderr, tracks)
-			fmt.Fprint(os.Stderr, "Choose track (1-5, or 0 to cancel): ")
+			fmt.Fprintf(os.Stderr, "Choose track (1-%d, or 0 to cancel): ", len(tracks))
 			line, _ := input.ReadString('\n')
 			choice, err := strconv.Atoi(strings.TrimSpace(line))
 			if err != nil || choice < 1 || choice > len(tracks) {
@@ -96,7 +124,7 @@ Keys during playback:
 					return fmt.Errorf("radio needs a YouTube track ID")
 				}
 				radioCtx, stopRadio := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-				radioTracks, err = getRadioTracks(radioCtx, ytDLPPath, track)
+				radioTracks, err = musicGetRadioTracks(radioCtx, ytDLPPath, track)
 				interrupted := radioCtx.Err() != nil
 				stopRadio()
 				if interrupted {
@@ -125,56 +153,11 @@ Keys during playback:
 		}
 
 		if radio {
-			// Resolve every queued track up front so mpv receives direct
-			// stream URLs with the headers YouTube requires.
-			streams := resolveRadioStreams(ctx, ytDLPPath, radioTracks)
-			if ctx.Err() != nil {
-				return nil
+			store, storeErr := saveNewMusicQueue(radioTracks)
+			if storeErr != nil {
+				fmt.Fprintf(os.Stderr, "kamui: could not save radio queue: %v\n", storeErr)
 			}
-			mpvArgs := append([]string{
-				"--no-video",
-				"--script-opts-append=ytdl_hook-exclude=googlevideo",
-			}, mpvNetworkArgs()...)
-			for _, stream := range streams {
-				if stream != nil && stream.HeaderFields != "" {
-					mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
-					break
-				}
-			}
-			radioCovers := make([]string, len(radioTracks))
-			for i, stream := range streams {
-				radioCovers[i] = youtubeThumbnailURL(radioTracks[i].ID)
-				media := radioTracks[i].URL
-				if stream != nil && stream.URL != "" {
-					media = stream.URL
-				}
-				mpvArgs = append(mpvArgs, player.TitledMedia(trackLabel(radioTracks[i]), media)...)
-			}
-			outcome, err := player.PlayAudio(ctx, player.AudioOptions{
-				MpvPath:  mpvPath,
-				Args:     mpvArgs,
-				Console:  console,
-				Renderer: makeRenderer(title, radioCovers),
-			})
-			if outcome == player.AudioQuit || ctx.Err() != nil {
-				return nil
-			}
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "Direct radio streams were rejected; retrying with the alternate YouTube client...")
-				if err := playRadioPiped(ctx, mpvPath, ytDLPPath, radioTracks, console, visualize, cs, androidClientArgs()...); err != nil {
-					if ctx.Err() != nil {
-						return nil
-					}
-					fmt.Fprintln(os.Stderr, "Alternate client failed; retrying through yt-dlp...")
-					err = playRadioPiped(ctx, mpvPath, ytDLPPath, radioTracks, console, visualize, cs)
-					if ctx.Err() != nil {
-						return nil
-					}
-					return err
-				}
-				return nil
-			}
-			return nil
+			return playPersistedQueue(ctx, store, mpvPath, ytDLPPath, radioTracks, 0, title, console, visualize, cs)
 		}
 
 		// Single track: stream directly from YouTube. yt-dlp resolves the
@@ -289,7 +272,19 @@ func playPipedAudio(ctx context.Context, ytDLPPath, pageURL, title string, opt p
 }
 
 func playRadioPiped(ctx context.Context, mpvPath, ytDLPPath string, tracks []musicTrack, console *player.Console, visualize bool, cs *coverState, ytDLPExtra ...string) error {
-	for i, track := range tracks {
+	_, err := playRadioPipedFrom(ctx, mpvPath, ytDLPPath, tracks, 0, console, visualize, cs, nil, ytDLPExtra...)
+	return err
+}
+
+func playRadioPipedFrom(ctx context.Context, mpvPath, ytDLPPath string, tracks []musicTrack, startPos int, console *player.Console, visualize bool, cs *coverState, onPos func(int), ytDLPExtra ...string) (player.Outcome, error) {
+	if startPos < 0 || startPos >= len(tracks) {
+		startPos = 0
+	}
+	for i := startPos; i < len(tracks); i++ {
+		if onPos != nil {
+			onPos(i)
+		}
+		track := tracks[i]
 		label := trackLabel(track)
 		var renderer player.AudioRenderer
 		if visualize {
@@ -303,16 +298,16 @@ func playRadioPiped(ctx context.Context, mpvPath, ytDLPPath string, tracks []mus
 			Tracks:   len(tracks),
 		}, ytDLPExtra...)
 		if err != nil {
-			return err
+			return outcome, err
 		}
 		if outcome == player.AudioQuit {
-			return nil
+			return player.AudioQuit, nil
 		}
 		if renderer != nil && (outcome == player.AudioNext || i < len(tracks)-1) {
 			renderer.Clear()
 		}
 	}
-	return nil
+	return player.AudioEnded, nil
 }
 
 // trackLabel names a track in the player: "Artist - Title", or only the title
@@ -596,7 +591,14 @@ func getRadioTracks(parent context.Context, ytDLPPath string, seed musicTrack) (
 				continue
 			}
 			seen[id] = struct{}{}
+			entry.ID = id
 			entry.URL = "https://www.youtube.com/watch?v=" + url.QueryEscape(id)
+			if entry.Artist == "" {
+				entry.Artist = entry.Uploader
+			}
+			if entry.Artist == "" {
+				entry.Artist = entry.Channel
+			}
 			queued = append(queued, entry)
 			if len(queued) == cap(queued) {
 				break
@@ -651,8 +653,208 @@ func isWebURL(value string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
+func requireMusicTools() (mpvPath, ytDLPPath string, err error) {
+	mpvPath, err = musicLookPath("mpv")
+	if err != nil {
+		return "", "", fmt.Errorf("mpv is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
+	}
+	ytDLPPath, err = musicLookPath("yt-dlp")
+	if err != nil {
+		return "", "", fmt.Errorf("yt-dlp is required for music playback; install it and ensure it is on PATH (run 'kamui doctor')")
+	}
+	return mpvPath, ytDLPPath, nil
+}
+
+func saveNewMusicQueue(tracks []musicTrack) (*library.Store, error) {
+	store, err := musicOpenStore()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]library.MusicTrack, 0, len(tracks))
+	for _, t := range tracks {
+		ch := strings.TrimSpace(t.Channel)
+		if ch == "" {
+			ch = strings.TrimSpace(t.Uploader)
+		}
+		out = append(out, library.MusicTrack{
+			ID: t.ID, Title: t.Title, URL: t.URL,
+			Artist: t.Artist, Channel: ch, Duration: t.Duration,
+		})
+	}
+	return store, store.SaveMusicQueue(library.MusicQueue{Tracks: out, Position: 0})
+}
+
+func playPersistedQueue(ctx context.Context, store *library.Store, mpvPath, ytDLPPath string, tracks []musicTrack, startPos int, fallbackTitle string, console *player.Console, visualize bool, cs *coverState) error {
+	updatePos := func(pos int) {
+		if store == nil {
+			return
+		}
+		if err := store.SetMusicQueuePosition(pos); err != nil {
+			fmt.Fprintf(os.Stderr, "kamui: could not update radio queue position: %v\n", err)
+		}
+	}
+	return musicPlayQueue(ctx, mpvPath, ytDLPPath, tracks, startPos, fallbackTitle, console, visualize, cs, updatePos, func() { updatePos(0) })
+}
+
+func playRadioQueue(ctx context.Context, mpvPath, ytDLPPath string, tracks []musicTrack, startPos int, fallbackTitle string, console *player.Console, visualize bool, cs *coverState, onPos func(int), onComplete func()) error {
+	if len(tracks) == 0 {
+		return nil
+	}
+	if startPos < 0 || startPos >= len(tracks) {
+		startPos = 0
+	}
+	// Resolve only from startPos onward so --resume skips already-played tracks.
+	streams := resolveRadioStreams(ctx, ytDLPPath, tracks[startPos:])
+	if ctx.Err() != nil {
+		return nil
+	}
+	mpvArgs := append([]string{
+		"--no-video",
+		"--script-opts-append=ytdl_hook-exclude=googlevideo",
+	}, mpvNetworkArgs()...)
+	if startPos > 0 {
+		mpvArgs = append(mpvArgs, "--playlist-start="+strconv.Itoa(startPos))
+	}
+	for _, stream := range streams {
+		if stream != nil && stream.HeaderFields != "" {
+			mpvArgs = append(mpvArgs, "--http-header-fields="+stream.HeaderFields)
+			break
+		}
+	}
+	radioCovers := make([]string, len(tracks))
+	for i, track := range tracks {
+		radioCovers[i] = youtubeThumbnailURL(track.ID)
+		media := track.URL
+		if i >= startPos {
+			if stream := streams[i-startPos]; stream != nil && stream.URL != "" {
+				media = stream.URL
+			}
+		}
+		mpvArgs = append(mpvArgs, player.TitledMedia(trackLabel(track), media)...)
+	}
+
+	currentPos := startPos
+	var renderer player.AudioRenderer
+	if visualize {
+		renderer = newVizRenderer(os.Stdout, fallbackTitle, radioCovers, cs)
+	}
+	outcome, err := player.PlayAudio(ctx, player.AudioOptions{
+		MpvPath:  mpvPath,
+		Args:     mpvArgs,
+		Console:  console,
+		Renderer: renderer,
+		OnTrackChange: func(track int) {
+			pos := track - 1
+			if pos >= 0 && pos < len(tracks) && pos != currentPos {
+				currentPos = pos
+				if onPos != nil {
+					onPos(pos)
+				}
+			}
+		},
+	})
+	if outcome == player.AudioQuit || ctx.Err() != nil {
+		if onPos != nil {
+			onPos(currentPos)
+		}
+		return nil
+	}
+	if err == nil {
+		if onComplete != nil {
+			onComplete()
+		}
+		return nil
+	}
+
+	trackPos := func(pos int) {
+		currentPos = pos
+		if onPos != nil {
+			onPos(pos)
+		}
+	}
+	for _, fb := range []struct {
+		notice string
+		extra  []string
+	}{
+		{"Direct radio streams were rejected; retrying with the alternate YouTube client...", androidClientArgs()},
+		{"Alternate client failed; retrying through yt-dlp...", nil},
+	} {
+		fmt.Fprintln(os.Stderr, fb.notice)
+		outcome, err = playRadioPipedFrom(ctx, mpvPath, ytDLPPath, tracks, currentPos, console, visualize, cs, trackPos, fb.extra...)
+		if outcome == player.AudioQuit || ctx.Err() != nil {
+			return nil
+		}
+		if err == nil {
+			if onComplete != nil {
+				onComplete()
+			}
+			return nil
+		}
+	}
+	return err
+}
+
+func resumeMusicQueue(parent context.Context, asJSON bool) error {
+	store, err := musicOpenStore()
+	if err != nil {
+		return err
+	}
+	q, ok, err := store.MusicQueue()
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return printMusicQueueJSON(q, ok)
+	}
+	if !ok || len(q.Tracks) == 0 {
+		return fmt.Errorf("no saved radio queue to resume; start one with 'kamui music <query>'")
+	}
+
+	mpvPath, ytDLPPath, err := requireMusicTools()
+	if err != nil {
+		return err
+	}
+	tracks := make([]musicTrack, 0, len(q.Tracks))
+	for _, t := range q.Tracks {
+		tracks = append(tracks, musicTrack{
+			ID: t.ID, Title: t.Title, URL: t.URL,
+			Artist: t.Artist, Uploader: t.Channel, Channel: t.Channel, Duration: t.Duration,
+		})
+	}
+	startPos := q.Position
+	if startPos < 0 || startPos >= len(tracks) {
+		startPos = 0
+	}
+	fmt.Fprintf(os.Stderr, "Resuming radio at track %d/%d: %s\n", startPos+1, len(tracks), trackLabel(tracks[startPos]))
+
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return playPersistedQueue(ctx, store, mpvPath, ytDLPPath, tracks, startPos, trackLabel(tracks[startPos]), player.OpenConsole(), shouldVisualize(musicVizFlag, os.Stdout), &coverState{})
+}
+
+func printMusicQueueJSON(q library.MusicQueue, ok bool) error {
+	type queueJSON struct {
+		Position int                  `json:"position"`
+		Tracks   []library.MusicTrack `json:"tracks"`
+		Updated  string               `json:"updated"`
+	}
+	out := queueJSON{Tracks: []library.MusicTrack{}}
+	if ok {
+		out.Position = q.Position
+		out.Tracks = q.Tracks
+		if !q.Updated.IsZero() {
+			out.Updated = q.Updated.UTC().Format(time.RFC3339)
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
 func init() {
 	musicCmd.Flags().BoolVar(&musicVizFlag, "visualize", true, "Show an inline audio-reactive terminal visualizer and now-playing bar")
 	musicCmd.Flags().BoolVar(&musicVizFlag, "viz", true, "Alias for --visualize")
+	musicCmd.Flags().BoolVar(&musicResumeFlag, "resume", false, "Continue the last saved radio queue")
+	musicCmd.Flags().BoolVar(&musicJSONFlag, "json", false, "Print the saved radio queue as JSON (with --resume)")
 	rootCmd.AddCommand(musicCmd)
 }
