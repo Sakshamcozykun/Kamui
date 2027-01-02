@@ -218,6 +218,7 @@ install playback tools when you need movie, anime, or music playback.
 | `kamui manga <title>` | Find manga and read it in a local browser reader |
 | `kamui book <title>` | Search ebooks, PDFs, and light/web novels, then open a result |
 | `kamui music <query>` | Search music, play a track, or start a radio mix |
+| `kamui music --resume` | Continue the last saved radio queue from its saved position |
 | `kamui stream <url>` | Resolve a direct media URL or YouTube/Vimeo/Twitch/Dailymotion page |
 | `kamui sources` | List catalogue sources by section |
 | `kamui probe` | Check source reachability and cache the results |
@@ -242,7 +243,8 @@ install playback tools when you need movie, anime, or music playback.
 | `--starred` | `sources` | Show hand-picked sources only |
 | `--refresh` | `play`, `search`, `probe`, `anime`, `manga`, `book` | Re-probe sites or ignore cached results |
 | `--limit N` | `search`, `anime`, `manga`, `book` | Maximum results to show |
-| `--json` | `search`, `sources`, `probe`, `anime`, `manga`, `book`, `library watchlist`, `library history` | Print raw JSON instead of a table or list |
+| `--json` | `search`, `sources`, `probe`, `anime`, `manga`, `book`, `library watchlist`, `library history`, `music --resume` | Print raw JSON instead of a table or list |
+| `--resume` | `music` | Continue the last saved radio queue |
 | `--lang`, `--quality` | `select` | Filter sources by language or quality |
 | `--debug` | `play`, `search`, `anime`, `manga`, `book` | Show what each site did |
 
@@ -423,6 +425,8 @@ audio keeps going without another prompt.
 kamui music "daft punk"
 kamui music --viz=false "daft punk"   # plain now-playing line, no visualizer
 kamui music "https://www.youtube.com/watch?v=..."
+kamui music --resume                  # continue the last radio queue
+kamui music --resume --json           # print the saved queue as JSON
 ```
 
 Playback shows an inline terminal music visualizer with audio-reactive

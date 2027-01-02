@@ -70,6 +70,9 @@ type AudioOptions struct {
 	// Track and Tracks give the queue position (1-based) when every track gets
 	// its own mpv. Leave them zero to follow mpv's own playlist.
 	Track, Tracks int
+	// OnTrackChange, when non-nil, is called whenever the active 1-based
+	// queue position changes during playback.
+	OnTrackChange func(track int)
 }
 
 // PlayAudio runs mpv until playback ends and shows a now-playing line on the
@@ -293,7 +296,13 @@ func followAudio(ctx context.Context, ipc *mpvIPC, exited <-chan struct{}, opt A
 	tick := time.NewTicker(pollInterval)
 	defer tick.Stop()
 	helpShown := keys == nil || opt.Renderer != nil
+	lastTrack := 0
 	for {
+		track, tracks := state.queue(opt)
+		if opt.OnTrackChange != nil && track > 0 && track != lastTrack {
+			lastTrack = track
+			opt.OnTrackChange(track)
+		}
 		if opt.Renderer != nil {
 			if !statsTried && (state.dur > 0 || state.pos > 0) {
 				statsTried = true
@@ -306,7 +315,6 @@ func followAudio(ctx context.Context, ipc *mpvIPC, exited <-chan struct{}, opt A
 					return AudioEnded
 				}
 			}
-			track, tracks := state.queue(opt)
 			opt.Renderer.Render(AudioSnapshot{
 				Title:     state.title,
 				Position:  state.pos,
@@ -319,7 +327,7 @@ func followAudio(ctx context.Context, ipc *mpvIPC, exited <-chan struct{}, opt A
 		} else {
 			// The keys get a line of their own, so a narrow terminal cannot push
 			// them out. Whether n is one of them is known with the queue length.
-			if _, tracks := state.queue(opt); !helpShown && tracks > 0 {
+			if !helpShown && tracks > 0 {
 				status.draw(keyHelp(tracks))
 				status.finish()
 				helpShown = true

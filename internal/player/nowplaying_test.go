@@ -569,3 +569,55 @@ func TestPlayAudioLeavesTerminalToMpvWithoutIPC(t *testing.T) {
 		t.Fatal("the visualizer should not draw without IPC")
 	}
 }
+
+func TestFollowAudioOnTrackChange(t *testing.T) {
+	var mu sync.Mutex
+	var changed []int
+	s := startAudioSession(t, AudioOptions{
+		OnTrackChange: func(track int) {
+			mu.Lock()
+			changed = append(changed, track)
+			mu.Unlock()
+		},
+	}, "")
+
+	s.send(
+		propertyChange("playlist-count", "3"),
+		propertyChange("playlist-pos", "0"),
+		propertyChange("media-title", `"Track 1"`),
+	)
+	waitFor(t, "track 1", func() bool {
+		return strings.Contains(s.console.text(), "[1/3] Track 1")
+	})
+
+	// Transient unset playlist-pos between tracks must be ignored.
+	s.send(propertyChange("playlist-pos", ""))
+	time.Sleep(100 * time.Millisecond)
+
+	s.send(
+		propertyChange("playlist-pos", "1"),
+		propertyChange("media-title", `"Track 2"`),
+	)
+	waitFor(t, "track 2", func() bool {
+		return strings.Contains(s.console.text(), "[2/3] Track 2")
+	})
+
+	s.send(
+		propertyChange("playlist-pos", "2"),
+		propertyChange("media-title", `"Track 3"`),
+	)
+	waitFor(t, "track 3", func() bool {
+		return strings.Contains(s.console.text(), "[3/3] Track 3")
+	})
+
+	s.console.press('q')
+	if got := s.outcome(t); got != AudioQuit {
+		t.Fatalf("outcome = %v, want AudioQuit", got)
+	}
+	mu.Lock()
+	got := slices.Clone(changed)
+	mu.Unlock()
+	if !slices.Equal(got, []int{1, 2, 3}) {
+		t.Fatalf("OnTrackChange = %v, want [1 2 3]", got)
+	}
+}
