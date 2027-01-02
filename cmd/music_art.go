@@ -115,22 +115,9 @@ func musicArtCacheDir() string {
 	return ""
 }
 
-func isSafeArtID(id string) bool {
-	if id == "" || len(id) > 64 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
-			return false
-		}
-	}
-	switch strings.ToUpper(id) {
-	case "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
-		return false
-	}
-	return true
+func artCacheFilename(prefix, value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return prefix + "-" + hex.EncodeToString(sum[:16]) + ".img"
 }
 
 func musicArtCachePath(dir string, track musicTrack, candidates []string) string {
@@ -138,15 +125,10 @@ func musicArtCachePath(dir string, track musicTrack, candidates []string) string
 		return ""
 	}
 	if id := strings.TrimSpace(track.ID); id != "" {
-		if !isSafeArtID(id) {
-			sum := sha256.Sum256([]byte(id))
-			id = "id-" + hex.EncodeToString(sum[:12])
-		}
-		return filepath.Join(dir, id+".img")
+		return filepath.Join(dir, artCacheFilename("id", id))
 	}
 	if len(candidates) > 0 {
-		sum := sha256.Sum256([]byte(candidates[0]))
-		return filepath.Join(dir, "url-"+hex.EncodeToString(sum[:12])+".img")
+		return filepath.Join(dir, artCacheFilename("url", candidates[0]))
 	}
 	return ""
 }
@@ -272,8 +254,12 @@ func loadTrackArtWith(ctx context.Context, track musicTrack, cacheDir string, cl
 }
 
 func trackVizCoverRef(track musicTrack) string {
+	return trackVizCoverRefWith(track, musicArtCacheDir())
+}
+
+func trackVizCoverRefWith(track musicTrack, cacheDir string) string {
 	candidates := trackCoverURLs(track)
-	if path := musicArtCachePath(musicArtCacheDir(), track, candidates); path != "" {
+	if path := musicArtCachePath(cacheDir, track, candidates); path != "" {
 		if _, ok := readCachedArt(path); ok {
 			return path
 		}
@@ -284,21 +270,54 @@ func trackVizCoverRef(track musicTrack) string {
 	return ""
 }
 
-func prepareTrackArt(ctx context.Context, track musicTrack) (string, error) {
-	artPath, err := renderTrackArtWith(ctx, track, os.Stderr, musicNoArtFlag, musicArtCacheDir(), defaultMusicArtClient)
+// prepareTrackArt ensures track artwork is cached and, when the inline
+// visualizer is inactive, renders it once to stderr before playback starts.
+func prepareTrackArt(ctx context.Context, track musicTrack, visualize bool) (string, error) {
+	return prepareTrackArtWith(ctx, track, os.Stderr, musicNoArtFlag, visualize, musicArtCacheDir(), defaultMusicArtClient)
+}
+
+func prepareTrackArtWith(ctx context.Context, track musicTrack, out *os.File, noArt, visualize bool, cacheDir string, client *http.Client) (string, error) {
+	if noArt || os.Getenv("NO_COLOR") != "" {
+		return "", nil
+	}
+	if visualize {
+		decision := resolvePosterMode(posterModeFlag, os.Getenv("KAMUI_POSTER_MODE"), os.Getenv("GOIMG_PROTOCOL"), true)
+		if decision.Warning != "" {
+			warnPosterOnce(decision.Warning)
+		}
+		if !decision.Render {
+			return "", nil
+		}
+		img, cachedPath, err := loadTrackArtWith(ctx, track, cacheDir, client)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err != nil {
+			if out != nil {
+				fmt.Fprintf(out, "Could not render album art: %v\n", err)
+			}
+			return "", nil
+		}
+		if cachedPath != "" {
+			return cachedPath, nil
+		}
+		if img != nil {
+			return trackVizCoverRefWith(track, cacheDir), nil
+		}
+		return "", nil
+	}
+
+	artPath, err := renderTrackArtWith(ctx, track, out, noArt, cacheDir, client)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Could not render album art: %v\n", err)
-	}
-	if musicNoArtFlag {
-		return "", nil
+	if err != nil && out != nil {
+		fmt.Fprintf(out, "Could not render album art: %v\n", err)
 	}
 	if artPath != "" {
 		return artPath, nil
 	}
-	return trackVizCoverRef(track), nil
+	return "", nil
 }
 
 func renderTrackArtWith(ctx context.Context, track musicTrack, out *os.File, noArt bool, cacheDir string, client *http.Client) (string, error) {

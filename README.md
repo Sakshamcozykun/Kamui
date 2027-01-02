@@ -427,16 +427,19 @@ kamui music --no-art "daft punk"      # skip downloading or rendering album art
 kamui music "https://www.youtube.com/watch?v=..."
 ```
 
-After picking a track, Kamui downloads its HTTPS cover thumbnail, caches it by
-video ID under Kamui's cache directory, and renders it to `stderr` with `goimg`
-before playback starts (`--poster-mode` picks the renderer, `--no-art` or
-non-TTY `stderr` skips quietly).
+After picking a track or passing a track URL, Kamui downloads its HTTPS
+cover thumbnail and caches it under Kamui's cache directory. With the
+visualizer active, the cover is shown once inside the visualizer frame; with
+`--viz=false` (or non-TTY `stdout`), it renders once to `stderr` before
+playback starts (`--poster-mode` picks the renderer, `--no-art` or non-TTY
+`stderr` skips quietly).
 
 Playback shows an inline terminal music visualizer with audio-reactive
 spectrum bars, the current track title, elapsed/total time, radio queue
-position, and optional album art via `goimg` (respecting `--no-art`,
-`NO_COLOR`, and `GOIMG_PROTOCOL`). Pass `--viz=false` (or `--visualize=false`)
-for the plain now-playing line instead. Keys during playback:
+position, and optional album art via `goimg` (respecting `--poster-mode`,
+`--no-art`, `NO_COLOR`, and `GOIMG_PROTOCOL`). Pass `--viz=false` (or
+`--visualize=false`) for the plain now-playing line instead. Keys during
+playback:
 
 | Key | Action |
 | --- | --- |

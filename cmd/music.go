@@ -29,8 +29,8 @@ var musicCmd = &cobra.Command{
 	Long: `Find and play music or similar-song radio with yt-dlp and mpv.
 
 Playback displays cached album art via goimg (configured with --poster-mode
-and disabled with --no-art or on non-TTY stderr) and an inline terminal
-visualizer with live track title, progress bar, and queue position. Pass
+and disabled with --no-art or NO_COLOR) inside the inline terminal visualizer,
+or on stderr before playback when --viz=false or stdout is not a TTY. Pass
 --viz=false (or --visualize=false) for the plain now-playing line instead.
 
 Keys during playback:
@@ -117,8 +117,9 @@ Keys during playback:
 		}
 		ctx, stop := signal.NotifyContext(cmdCtx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		visualize := shouldVisualize(musicVizFlag, os.Stdout)
 		if haveSelectedTrack {
-			if coverURL, err = prepareTrackArt(ctx, selectedTrack); err != nil {
+			if coverURL, err = prepareTrackArt(ctx, selectedTrack, visualize); err != nil {
 				return nil
 			}
 		}
@@ -128,7 +129,6 @@ Keys during playback:
 		}
 		fmt.Fprintf(os.Stderr, "Starting %s...\n", label)
 		console := player.OpenConsole()
-		visualize := shouldVisualize(musicVizFlag, os.Stdout)
 		cs := &coverState{}
 		makeRenderer := func(fallback string, covers []string) player.AudioRenderer {
 			if !visualize {
@@ -156,8 +156,17 @@ Keys during playback:
 			}
 			radioCovers := make([]string, len(radioTracks))
 			for i, stream := range streams {
-				if !musicNoArtFlag {
-					radioCovers[i] = trackVizCoverRef(radioTracks[i])
+				if visualize && canFetchInlineCover(os.Stdout) {
+					coverTrack := radioTracks[i]
+					if stream != nil {
+						if stream.Track.ID == "" {
+							stream.Track.ID = coverTrack.ID
+						}
+						if stream.Track.Thumbnail != "" || len(stream.Track.Thumbnails) > 0 {
+							coverTrack = stream.Track
+						}
+					}
+					radioCovers[i] = trackVizCoverRef(coverTrack)
 				}
 				media := radioTracks[i].URL
 				if stream != nil && stream.URL != "" {
@@ -205,7 +214,7 @@ Keys during playback:
 			title = stream.Title // a pasted link has no search result to name it
 		}
 		if !haveSelectedTrack {
-			if coverURL, err = prepareTrackArt(ctx, stream.Track); err != nil {
+			if coverURL, err = prepareTrackArt(ctx, stream.Track, visualize); err != nil {
 				return nil
 			}
 		}
@@ -314,7 +323,7 @@ func playRadioPiped(ctx context.Context, mpvPath, ytDLPPath string, tracks []mus
 		var renderer player.AudioRenderer
 		if visualize {
 			var cover string
-			if !musicNoArtFlag {
+			if canFetchInlineCover(os.Stdout) {
 				cover = trackVizCoverRef(track)
 			}
 			renderer = newVizRenderer(os.Stdout, label, []string{cover}, cs)

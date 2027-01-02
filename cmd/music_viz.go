@@ -476,6 +476,45 @@ func canFetchInlineCover(out *os.File) bool {
 	return term.IsTerminal(int(out.Fd()))
 }
 
+func vizCoverConfig(out *os.File) (goimg.Config, int) {
+	envGoimg := os.Getenv("GOIMG_PROTOCOL")
+	decision := resolvePosterMode(posterModeFlag, os.Getenv("KAMUI_POSTER_MODE"), envGoimg, true)
+	cfg := goimg.Config{
+		Protocol: resolveAutoProtocol(decision.Protocol, envGoimg),
+	}
+	cols := 0
+	if c, rows, err := term.GetSize(int(out.Fd())); err == nil && c > 0 && rows > 0 {
+		cols = c
+		// Cap inline cover height at 10 rows so cover + 5-row visualizer
+		// stays inside standard terminal panes without pushing to scrollback.
+		maxRows := rows - 7
+		if maxRows > 10 {
+			maxRows = 10
+		}
+		if maxRows < 5 {
+			maxRows = 5
+		}
+		switch cfg.Protocol {
+		case goimg.ProtocolSixel, goimg.ProtocolKitty, goimg.ProtocolITerm2:
+			cfg.MaxWidth = max(c-1, 1) * 10
+			cfg.MaxHeight = maxRows * 10
+		default:
+			w := c - 1
+			if w < 1 {
+				w = 1
+			}
+			if w > 48 {
+				w = 48
+			}
+			cfg.MaxWidth = w
+			cfg.MaxHeight = maxRows * 2
+		}
+	} else if cfg.Protocol == goimg.ProtocolHalfblock {
+		cfg.MaxWidth, cfg.MaxHeight = 32, 72
+	}
+	return cfg, cols
+}
+
 // fetchTrackCover renders inline album art into memory via goimg, trims extra
 // trailing blank lines, and converts bare LF to CRLF for raw-mode textual
 // half-block output. Binary graphics protocols (sixel/kitty/iTerm2) keep their
@@ -485,36 +524,8 @@ func fetchTrackCover(coverURL string, out *os.File) coverResult {
 	if coverURL == "" || !canFetchInlineCover(out) {
 		return res
 	}
-	cfg := posterConfig()
-	if cfg.MaxWidth == 0 && cfg.MaxHeight == 0 {
-		if cols, rows, err := term.GetSize(int(out.Fd())); err == nil && cols > 0 && rows > 0 {
-			res.cols = cols
-			// Cap inline cover height at 10 rows so cover + 5-row visualizer
-			// stays inside standard terminal panes without pushing to scrollback.
-			maxRows := rows - 7
-			if maxRows > 10 {
-				maxRows = 10
-			}
-			if maxRows < 5 {
-				maxRows = 5
-			}
-			switch cfg.Protocol {
-			case goimg.ProtocolSixel, goimg.ProtocolKitty, goimg.ProtocolITerm2:
-				cfg.MaxWidth = max(cols-1, 1) * 10
-				cfg.MaxHeight = maxRows * 10
-			default:
-				w := cols - 1
-				if w < 1 {
-					w = 1
-				}
-				if w > 48 {
-					w = 48
-				}
-				cfg.MaxWidth = w
-				cfg.MaxHeight = maxRows * 2
-			}
-		}
-	}
+	cfg, cols := vizCoverConfig(out)
+	res.cols = cols
 
 	r, w, err := os.Pipe()
 	if err != nil {
