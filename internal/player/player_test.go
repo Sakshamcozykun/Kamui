@@ -284,7 +284,7 @@ func TestExtractWithFakeBinary(t *testing.T) {
 		}
 	})
 
-	t.Run("errors on empty URL, empty stdout, or missing yt-dlp", func(t *testing.T) {
+	t.Run("errors on empty URL or empty stdout or missing yt-dlp", func(t *testing.T) {
 		if _, err := Extract(context.Background(), "   ", 2*time.Second); err == nil || !strings.Contains(err.Error(), "missing page URL") {
 			t.Errorf("Extract(blank URL) err = %v, want missing page URL", err)
 		}
@@ -305,7 +305,7 @@ func TestExtractWithFakeBinary(t *testing.T) {
 }
 
 func TestPlayAndPlayPageWithFakeBinary(t *testing.T) {
-	t.Run("PlayPage passes URL, title, yt-dlp path, and subtitle", func(t *testing.T) {
+	t.Run("PlayPage passes URL and title and yt-dlp path and subtitle", func(t *testing.T) {
 		dir := t.TempDir()
 		logPath := filepath.Join(dir, "mpv.args")
 		writeFakeTool(t, dir, "mpv",
@@ -363,7 +363,7 @@ func TestPlayAndPlayPageWithFakeBinary(t *testing.T) {
 		}
 	})
 
-	t.Run("Play and PlayPage validate URL, missing tools, and non-zero exit", func(t *testing.T) {
+	t.Run("Play and PlayPage validate URL and missing tools and non-zero exit", func(t *testing.T) {
 		if err := Play(context.Background(), "  ", "Title", ""); err == nil || !strings.Contains(err.Error(), "missing stream URL") {
 			t.Errorf("Play(blank URL) err = %v, want missing stream URL", err)
 		}
