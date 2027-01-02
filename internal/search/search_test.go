@@ -569,6 +569,61 @@ func TestTitleMatches(t *testing.T) {
 	}
 }
 
+func TestSummarizeAttemptsPreservesParsedAnchorsAcrossFallbackPaths(t *testing.T) {
+	// Site 1 returns 200 with 3 unmatched links on /search and 404 on remaining
+	// paths; its homepage has nav links that should not inflate parsed search results.
+	site1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body>
+				<a href="/m/1">Alpha (2024)</a>
+				<a href="/m/2">Beta (2024)</a>
+				<a href="/m/3">Gamma (2024)</a>
+			</body></html>`)
+			return
+		}
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<html><body><a href="/nav">Home</a><a href="/about">About</a></body></html>`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer site1.Close()
+
+	// Site 2 returns HTTP 403 on all paths (counted as searched with 0 parsed).
+	site2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer site2.Close()
+
+	// Site 3 has an invalid URL (not searched).
+	sources := []fmhy.Source{
+		{Name: "ParsedZeroMatch", URL: site1.URL + "/", Order: 1},
+		{Name: "BlockedSite", URL: site2.URL + "/", Order: 2},
+		{Name: "BadURL", URL: "://bad", Order: 3},
+	}
+
+	cfg := DefaultConfig()
+	cfg.Workers = 2
+	results, attempts := Run(context.Background(), sources, "Dune: Part Two", cfg)
+	if len(results) != 0 {
+		t.Fatalf("expected 0 results, got %+v", results)
+	}
+	if len(attempts) != 3 {
+		t.Fatalf("got %d attempts, want 3", len(attempts))
+	}
+	if attempts[0].Code != 200 || attempts[0].Anchors != 3 {
+		t.Fatalf("site1 attempt = %+v, want Code=200 Anchors=3", attempts[0])
+	}
+	if attempts[1].Code != 403 || attempts[1].Anchors != 0 {
+		t.Fatalf("site2 attempt = %+v, want Code=403 Anchors=0", attempts[1])
+	}
+
+	stats := SummarizeAttempts(attempts)
+	if stats.Searched != 2 || stats.Parsed != 3 || stats.Matched != 0 {
+		t.Fatalf("SummarizeAttempts = %+v, want Searched=2 Parsed=3 Matched=0", stats)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {

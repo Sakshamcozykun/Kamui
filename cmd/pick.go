@@ -60,7 +60,14 @@ func runSelect(title string) error {
 	cfg.Workers = 12
 	cfg.Timeout = 8 * time.Second
 	cfg.Limit = 20
-	results, _, err := videoWaveSearch(cachedSearchRequest{
+	opts := zeroResultOptions{
+		Command: "pick",
+		Query:   title,
+		Max:     pickMax,
+		Lang:    pickLang,
+		Quality: pickQuality,
+	}
+	report, err := videoWaveSearch(cachedSearchRequest{
 		Query:  title,
 		Max:    pickMax,
 		Config: cfg,
@@ -69,9 +76,14 @@ func runSelect(title string) error {
 		},
 	})
 	if err != nil {
+		if report.Stats.Sources > 0 || report.Stats.Selected > 0 {
+			printZeroResultReport(os.Stderr, opts, report.Stats)
+		}
 		return err
 	}
+	results := report.Results
 	if len(results) == 0 {
+		printZeroResultReport(os.Stderr, opts, report.Stats)
 		return fmt.Errorf("no results for %q", title)
 	}
 

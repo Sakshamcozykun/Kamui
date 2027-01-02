@@ -219,15 +219,15 @@ func setupPlayCacheTest(t *testing.T, handler http.HandlerFunc) *time.Time {
 
 	oldNow := searchNow
 	oldLoader := loadVideoSources
-	oldMax, oldRefresh := playMax, playRefresh
+	oldMax, oldRefresh, oldDebug := playMax, playRefresh, playDebug
 	t.Cleanup(func() {
 		searchNow = oldNow
 		loadVideoSources = oldLoader
-		playMax, playRefresh = oldMax, oldRefresh
+		playMax, playRefresh, playDebug = oldMax, oldRefresh, oldDebug
 	})
 
 	searchNow = func() time.Time { return *now }
-	playMax, playRefresh = 0, false
+	playMax, playRefresh, playDebug = 0, false, false
 
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -357,6 +357,137 @@ func TestFallbackPlaySearchCachesAndRefreshes(t *testing.T) {
 	}
 }
 
+func TestSelectBrowserLinksZeroResultReport(t *testing.T) {
+	// Fixture site returns 200 on "/" and 2 unmatched links on "/search".
+	missServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body><a href="/a">Unrelated A (2024)</a><a href="/b">Unrelated B (2024)</a></body></html>`)
+			return
+		}
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<html><body>ok</body></html>`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(missServer.Close)
+
+	_ = setupPlayCacheTest(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	})
+
+	// With --max 0 (all), all 160 sources are selected across waves and parse
+	// 2 links each = 320 results parsed, 0 matched the title/year filter.
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		sources := make([]fmhy.Source, 160)
+		for i := range sources {
+			sources[i] = fmhy.Source{Name: fmt.Sprintf("Site-%03d", i), URL: missServer.URL + "/", Order: i}
+		}
+		return sources, nil
+	}
+
+	movie := &imdb.Movie{Title: "Dune: Part Two", Year: 2024}
+	playMax = 0
+	stdout, stderr, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune: Part Two", movie)
+	})
+	if err == nil {
+		t.Fatal("expected error on zero browser links")
+	}
+	if stdout != "" {
+		t.Fatalf("stdout must stay empty on zero results, got %q", stdout)
+	}
+	for _, want := range []string{
+		`no browser links matched "Dune: Part Two" (2024)`,
+		"160 sources -> 160 selected -> 160 alive -> 160 searched",
+		"320 results parsed, 0 matched the title/year filter",
+		`try: kamui search --refresh "Dune: Part Two"`,
+		`or:  kamui --debug "Dune: Part Two"`,
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q\ngot:\n%s", want, stderr)
+		}
+	}
+
+	// Custom --max 10 flag must be reflected in both the cap and suggested commands.
+	playMax = 10
+	stdoutCapped, stderrCapped, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune: Part Two", movie)
+	})
+	if err == nil {
+		t.Fatal("expected error on zero browser links with --max 10")
+	}
+	if stdoutCapped != "" {
+		t.Fatalf("stdout must stay empty on zero results with --max 10, got %q", stdoutCapped)
+	}
+	if !strings.Contains(stderrCapped, "160 sources -> 10 selected -> 10 alive -> 10 searched") ||
+		!strings.Contains(stderrCapped, "20 results parsed, 0 matched the title/year filter") ||
+		!strings.Contains(stderrCapped, `try: kamui search --max 0 "Dune: Part Two"`) ||
+		!strings.Contains(stderrCapped, `or:  kamui --max 10 --debug "Dune: Part Two"`) {
+		t.Errorf("capped zero-result report inaccurate:\n%s", stderrCapped)
+	}
+}
+
+func TestPlayAndSelectDebugCacheHitDoesNotPrintZeroStageCounters(t *testing.T) {
+	hitServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			fmt.Fprint(w, `<html><body><a href="/movie/dune-2021">Dune (2021)</a></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	}))
+	t.Cleanup(hitServer.Close)
+
+	now := setupPlayCacheTest(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body>ok</body></html>`)
+	})
+	loadVideoSources = func() ([]fmhy.Source, error) {
+		return []fmhy.Source{{Name: "HitSite", URL: hitServer.URL + "/", Starred: true}}, nil
+	}
+
+	movie := &imdb.Movie{Title: "Dune", Year: 2021}
+	playDebug = true
+
+	// Warm select cache, then hit it with --debug on.
+	if _, _, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	}); err != nil {
+		t.Fatalf("warm selectBrowserLinks: %v", err)
+	}
+	*now = now.Add(2 * time.Minute)
+	_, stderrSelectCached, err := captureOutput(t, func() error {
+		return selectBrowserLinks("Dune", movie)
+	})
+	if err != nil {
+		t.Fatalf("cached selectBrowserLinks: %v", err)
+	}
+	if strings.Contains(stderrSelectCached, "0 sources -> 0 selected") || strings.Contains(stderrSelectCached, "0 results parsed") {
+		t.Fatalf("select cache hit with --debug printed bogus zero counters:\n%s", stderrSelectCached)
+	}
+	if !strings.Contains(stderrSelectCached, "cached hit: 1 matched the title/year filter") {
+		t.Fatalf("select cache hit missing cached debug summary:\n%s", stderrSelectCached)
+	}
+
+	// Warm play fallback cache, then hit it with --debug on.
+	if _, err := fallbackPlaySearch("Dune"); err != nil {
+		t.Fatalf("warm fallbackPlaySearch: %v", err)
+	}
+	*now = now.Add(2 * time.Minute)
+	_, stderrPlayCached, err := captureOutput(t, func() error {
+		_, e := fallbackPlaySearch("Dune")
+		return e
+	})
+	if err != nil {
+		t.Fatalf("cached fallbackPlaySearch: %v", err)
+	}
+	if strings.Contains(stderrPlayCached, "0 sources -> 0 selected") || strings.Contains(stderrPlayCached, "0 results parsed") {
+		t.Fatalf("play cache hit with --debug printed bogus zero counters:\n%s", stderrPlayCached)
+	}
+	if !strings.Contains(stderrPlayCached, "cached hit: 1 matched") {
+		t.Fatalf("play cache hit missing cached debug summary:\n%s", stderrPlayCached)
+	}
+}
+
 func TestSelectAndPlaySearchBeyondFirst150Sources(t *testing.T) {
 	hitServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/search" {
@@ -440,16 +571,16 @@ func TestSelectBrowserLinksSeparatesCacheByMovieYearAndFilter(t *testing.T) {
 	oldNow := searchNow
 	oldLoader := loadVideoSources
 	oldTransport := searchTransport
-	oldMax, oldRefresh := playMax, playRefresh
+	oldMax, oldRefresh, oldDebug := playMax, playRefresh, playDebug
 	t.Cleanup(func() {
 		searchNow = oldNow
 		loadVideoSources = oldLoader
 		searchTransport = oldTransport
-		playMax, playRefresh = oldMax, oldRefresh
+		playMax, playRefresh, playDebug = oldMax, oldRefresh, oldDebug
 	})
 
 	searchNow = func() time.Time { return *now }
-	playMax, playRefresh = 0, false
+	playMax, playRefresh, playDebug = 0, false, false
 
 	// Build 160 distinct sources: wave 1 has 5 starred sources returning Dune (1984),
 	// and wave 2 (index 155) has a match for Dune (2021).
